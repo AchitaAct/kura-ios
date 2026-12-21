@@ -1,0 +1,134 @@
+name: Build Kura iOS (.ipa + SideStore Source)
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_from_drive:
+        description: "Auto-sync latest kura-ios ZIP from Drive"
+        type: boolean
+        required: false
+        default: true
+      drive_file_id:
+        description: "Optional Drive ZIP File ID (blank = auto-detect)"
+        type: string
+        required: false
+        default: ""
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'docs/source.json'
+      - 'README.md'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Sync latest Kura iOS ZIP from Drive
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sync_from_drive }}
+        env:
+          INPUT_FILE_ID: ${{ inputs.drive_file_id }}
+          PARENT_ID: "1KGrjOXDeyRjBMufuhXXUHBoYSolGLO-g"
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, shutil, urllib.request, zipfile
+          UA = "Mozilla/5.0"
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": UA}), timeout=30) as r:
+                  return r.read().decode("utf-8", "ignore")
+          def sv(n):
+              m = re.search(r"kura-ios-v(\d+)\.(\d+)\.(\d+)", n)
+              return tuple(int(x) for x in m.groups()) if m else (-1, -1, -1)
+          fid = os.environ.get("INPUT_FILE_ID", "").strip()
+          if not fid:
+              h = get(f"https://drive.google.com/embeddedfolderview?id={os.environ['PARENT_ID']}#list")
+              fs = [(i, n.strip()) for i, n in re.findall(r'folders/([a-zA-Z0-9_-]+)[^"]*"[^>]*>.*?flip-entry-title">([^<]+)<', h, re.S) if n.strip().startswith("kura-ios-v")]
+              fs.sort(key=lambda x: sv(x[1]), reverse=True)
+              sh = get(f"https://drive.google.com/embeddedfolderview?id={fs[0][0]}#list")
+              zs = [(i, n.strip()) for i, n in re.findall(r'file/d/([a-zA-Z0-9_-]+)/view[^"]*"[^>]*>.*?flip-entry-title">([^<]+)<', sh, re.S) if n.strip().endswith(".zip")]
+              fid = zs[0][0]
+          zp = "/tmp/kura_ios.zip"
+          with urllib.request.urlopen(urllib.request.Request(f"https://drive.usercontent.google.com/download?id={fid}&export=download&confirm=t", headers={"User-Agent": UA}), timeout=60) as r, open(zp, "wb") as f:
+              shutil.copyfileobj(r, f)
+          ud = "/tmp/kura_ios_out"
+          shutil.rmtree(ud, ignore_errors=True)
+          with zipfile.ZipFile(zp) as zf:
+              zf.extractall(ud)
+          es = [e for e in os.listdir(ud) if not e.startswith("__MACOSX")]
+          root = os.path.join(ud, es[0]) if len(es) == 1 and os.path.isdir(os.path.join(ud, es[0])) else ud
+          for item in ["Sources", "Resources", "project.yml", "README.md"]:
+              s = os.path.join(root, item)
+              if os.path.exists(s):
+                  if os.path.isdir(s):
+                      shutil.rmtree(item, ignore_errors=True)
+                      shutil.copytree(s, item)
+                  else:
+                      shutil.copy2(s, item)
+          ic = os.path.join(root, "docs", "icon.png")
+          if os.path.exists(ic):
+              os.makedirs("docs", exist_ok=True)
+              shutil.copy2(ic, "docs/icon.png")
+          PYEOF
+
+      - name: Install XcodeGen & Generate
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build Unsigned Kura.ipa
+        run: |
+          xcodebuild -project Kura.xcodeproj -scheme Kura -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" AD_HOC_CODE_SIGNING_ALLOWED=YES build
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Kura.app Payload/
+          zip -r -y Kura.ipa Payload
+
+      - name: Release & Update SideStore source.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep 'MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*"([0-9]+\.[0-9]+\.[0-9]+)".*/\1/')
+          VER="${VER:-0.1.0}"
+          TAG="v${VER}-b${{ github.run_number }}"
+          SIZE=$(stat -f%z Kura.ipa)
+          DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          gh release create "$TAG" Kura.ipa --title "Kura iOS v${VER} (Build ${{ github.run_number }})" --notes "Unsigned Kura Native iOS (.ipa) built on macOS 26 / Xcode 26 with iOS 26 Liquid Glass."
+          mkdir -p docs
+          REPO="${{ github.repository }}"
+          OWNER=$(echo "${REPO%%/*}" | tr '[:upper:]' '[:lower:]')
+          NAME="${REPO##*/}"
+          cat > docs/source.json << EOF
+          {
+            "name": "Kura Personal Finance",
+            "subtitle": "Kura Native iOS (SwiftUI + iOS 26 Liquid Glass)",
+            "identifier": "com.achitaact.kura.source",
+            "iconURL": "https://${OWNER}.github.io/${NAME}/icon.png",
+            "apps": [{
+              "name": "Kura",
+              "bundleIdentifier": "com.achitaact.kura",
+              "developerName": "AchitaAct",
+              "subtitle": "Personal Finance & Pockets with Liquid Glass",
+              "localizedDescription": "Kura Native iOS with Apple iOS 26 Liquid Glass. Offline-first with optional Google Sheet sync.",
+              "iconURL": "https://${OWNER}.github.io/${NAME}/icon.png",
+              "tintColor": "#EA580C",
+              "versions": [{
+                "version": "${VER}",
+                "date": "${DATE}",
+                "localizedDescription": "Build ${{ github.run_number }} — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",
+                "downloadURL": "https://github.com/${REPO}/releases/download/${TAG}/Kura.ipa",
+                "size": ${SIZE}
+              }]
+            }]
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Sources Resources project.yml README.md docs/
+          git diff --cached --quiet || (git commit -m "chore: build ${TAG} & update source.json" && git push)

@@ -3,15 +3,22 @@ import SwiftUI
 struct RootTabView: View {
     @EnvironmentObject private var store: KuraStore
     @State private var selectedTab: Int = 0
-    @State private var showQuickLog: Bool = false
+    @State private var quickLogType: KuraTxType? = nil
+    @State private var showSplitIncome: Bool = false
 
     var body: some View {
         tabContainer
             .tint(KuraPalette.accent)
-            .sheet(isPresented: $showQuickLog) {
-                QuickLogSheet()
+            .sheet(item: $quickLogType) { txType in
+                QuickLogSheet(initialType: txType)
                     .environmentObject(store)
                     .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showSplitIncome) {
+                SplitIncomeSheet()
+                    .environmentObject(store)
+                    .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
     }
@@ -21,7 +28,10 @@ struct RootTabView: View {
         if #available(iOS 26.0, *) {
             TabView(selection: $selectedTab) {
                 Tab(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill", value: 0) {
-                    OverviewView(onOpenQuickLog: { showQuickLog = true })
+                    OverviewView(
+                        onOpenQuickLog: { type in quickLogType = type },
+                        onOpenSplitIncome: { showSplitIncome = true }
+                    )
                 }
                 Tab(store.isThai ? "สถิติ" : "Stats", systemImage: "chart.pie.fill", value: 1) {
                     StatsView()
@@ -39,9 +49,12 @@ struct RootTabView: View {
             .tabBarMinimizeBehavior(.onScrollDown)
         } else {
             TabView(selection: $selectedTab) {
-                OverviewView(onOpenQuickLog: { showQuickLog = true })
-                    .tabItem { Label(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill") }
-                    .tag(0)
+                OverviewView(
+                    onOpenQuickLog: { type in quickLogType = type },
+                    onOpenSplitIncome: { showSplitIncome = true }
+                )
+                .tabItem { Label(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill") }
+                .tag(0)
                 StatsView()
                     .tabItem { Label(store.isThai ? "สถิติ" : "Stats", systemImage: "chart.pie.fill") }
                     .tag(1)

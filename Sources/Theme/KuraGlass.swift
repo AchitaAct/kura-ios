@@ -3,12 +3,35 @@ import SwiftUI
 enum KuraPalette {
     static let accent = Color(hex: "#EA580C")
     static let accentSoft = Color(hex: "#FB923C")
+    static let toriiRed = Color(hex: "#E1432A")
     static let lanternGold = Color(hex: "#F59E0B")
+    static let moonGold = Color(hex: "#FBBF24")
     static let darkCanvas = Color(hex: "#0C0A0A")
     static let darkCard = Color(hex: "#211B19")
     static let darkCardElevated = Color(hex: "#2C2421")
     static let lightCanvas = Color(hex: "#EDE9E1")
     static let lightCard = Color.white
+
+    static let colorSwatches: [String] = [
+        "#EA580C", "#E1432A", "#F59E0B", "#10B981",
+        "#06B6D4", "#3B82F6", "#6366F1", "#8B5CF6",
+        "#EC4899", "#F43F5E", "#84CC16", "#14B8A6"
+    ]
+
+    static let iconChoices: [(key: String, symbol: String)] = [
+        ("wallet", "wallet.pass.fill"),
+        ("shield", "shield.fill"),
+        ("piggy-bank", "banknote.fill"),
+        ("trending-up", "chart.line.uptrend.xyaxis"),
+        ("utensils", "fork.knife"),
+        ("shopping-bag", "bag.fill"),
+        ("car", "car.fill"),
+        ("credit-card", "creditcard.fill"),
+        ("landmark", "building.columns.fill"),
+        ("sparkles", "sparkles"),
+        ("receipt", "doc.text.fill"),
+        ("heart", "heart.fill")
+    ]
 
     static func canvas(for scheme: ColorScheme) -> Color {
         scheme == .dark ? darkCanvas : lightCanvas
@@ -82,6 +105,72 @@ struct KuraToriiMark: View {
             ctx.stroke(pillars, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
         }
         .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Full Kura emblem matching the original v4 icon: golden full moon behind vermilion curved Torii gate.
+struct KuraToriiMoonEmblem: View {
+    var size: CGFloat = 104
+
+    var body: some View {
+        ZStack {
+            // Soft outer lantern halo
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            KuraPalette.moonGold.opacity(0.32),
+                            KuraPalette.toriiRed.opacity(0.14),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: size * 0.12,
+                        endRadius: size * 0.75
+                    )
+                )
+                .frame(width: size * 1.45, height: size * 1.45)
+
+            // Obsidian badge
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(hex: "#181414"), Color(hex: "#0A0808")],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: size, height: size)
+                .overlay(
+                    RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [KuraPalette.moonGold.opacity(0.45), KuraPalette.toriiRed.opacity(0.25)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1.2
+                        )
+                )
+
+            // Golden full moon behind the gate
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [Color(hex: "#FDE68A"), KuraPalette.moonGold, Color(hex: "#D97706")],
+                        center: UnitPoint(x: 0.42, y: 0.38),
+                        startRadius: 2,
+                        endRadius: size * 0.34
+                    )
+                )
+                .frame(width: size * 0.56, height: size * 0.56)
+                .offset(y: -size * 0.05)
+
+            // Vermilion Torii gate silhouette in foreground
+            KuraToriiMark(size: size * 0.64, color: KuraPalette.toriiRed)
+                .offset(y: size * 0.05)
+                .shadow(color: Color.black.opacity(0.45), radius: 4, y: 2)
+        }
         .accessibilityHidden(true)
     }
 }
@@ -167,6 +256,40 @@ extension View {
                 .overlay(
                     Capsule().strokeBorder(Color.white.opacity(0.26), lineWidth: 1)
                 )
+        }
+    }
+
+    @ViewBuilder
+    func kuraLiquidCircle(tint: Color? = nil, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            if let tint {
+                if interactive {
+                    self.glassEffect(.regular.tint(tint).interactive(), in: Circle())
+                } else {
+                    self.glassEffect(.regular.tint(tint), in: Circle())
+                }
+            } else {
+                if interactive {
+                    self.glassEffect(.regular.interactive(), in: Circle())
+                } else {
+                    self.glassEffect(.regular, in: Circle())
+                }
+            }
+        } else {
+            self
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(
+                    Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
+                )
+        }
+    }
+
+    @ViewBuilder
+    func kuraGlassID(_ id: String, in namespace: Namespace.ID) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
         }
     }
 }

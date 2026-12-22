@@ -3,6 +3,7 @@ import SwiftUI
 enum KuraPalette {
     static let accent = Color(hex: "#EA580C")
     static let accentSoft = Color(hex: "#FB923C")
+    static let lanternGold = Color(hex: "#F59E0B")
     static let darkCanvas = Color(hex: "#0C0A0A")
     static let darkCard = Color(hex: "#211B19")
     static let darkCardElevated = Color(hex: "#2C2421")
@@ -37,6 +38,82 @@ extension Color {
             blue: Double(b) / 255.0,
             opacity: 1.0
         )
+    }
+}
+
+/// Crisp vector Torii gate emblem for the Kura Japanese-minimalist header.
+struct KuraToriiMark: View {
+    var size: CGFloat = 20
+    var color: Color = KuraPalette.accent
+
+    var body: some View {
+        Canvas { ctx, sz in
+            let w = sz.width
+            let h = sz.height
+            let stroke = max(1.8, w * 0.11)
+
+            // Top curved kasagi beam
+            var topBeam = Path()
+            topBeam.move(to: CGPoint(x: w * 0.06, y: h * 0.22))
+            topBeam.addQuadCurve(
+                to: CGPoint(x: w * 0.94, y: h * 0.22),
+                control: CGPoint(x: w * 0.50, y: h * 0.30)
+            )
+            ctx.stroke(topBeam, with: .color(color), style: StrokeStyle(lineWidth: stroke * 1.15, lineCap: .round))
+
+            // Secondary nuki beam
+            var subBeam = Path()
+            subBeam.move(to: CGPoint(x: w * 0.16, y: h * 0.42))
+            subBeam.addLine(to: CGPoint(x: w * 0.84, y: h * 0.42))
+            ctx.stroke(subBeam, with: .color(color), style: StrokeStyle(lineWidth: stroke * 0.92, lineCap: .round))
+
+            // Center gakuzuka strut
+            var centerStrut = Path()
+            centerStrut.move(to: CGPoint(x: w * 0.50, y: h * 0.25))
+            centerStrut.addLine(to: CGPoint(x: w * 0.50, y: h * 0.42))
+            ctx.stroke(centerStrut, with: .color(color), style: StrokeStyle(lineWidth: stroke * 0.85, lineCap: .round))
+
+            // Left and right hashira pillars
+            var pillars = Path()
+            pillars.move(to: CGPoint(x: w * 0.28, y: h * 0.26))
+            pillars.addLine(to: CGPoint(x: w * 0.24, y: h * 0.90))
+            pillars.move(to: CGPoint(x: w * 0.72, y: h * 0.26))
+            pillars.addLine(to: CGPoint(x: w * 0.76, y: h * 0.90))
+            ctx.stroke(pillars, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Soft warm Japanese lantern & washi ambient backdrop behind scroll content.
+struct KuraAmbientBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            KuraPalette.canvas(for: scheme)
+            RadialGradient(
+                colors: [
+                    KuraPalette.accent.opacity(scheme == .dark ? 0.18 : 0.10),
+                    KuraPalette.lanternGold.opacity(scheme == .dark ? 0.06 : 0.04),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.86, y: 0.06),
+                startRadius: 10,
+                endRadius: 340
+            )
+            RadialGradient(
+                colors: [
+                    KuraPalette.accentSoft.opacity(scheme == .dark ? 0.09 : 0.05),
+                    Color.clear
+                ],
+                center: UnitPoint(x: 0.10, y: 0.42),
+                startRadius: 8,
+                endRadius: 280
+            )
+        }
+        .ignoresSafeArea()
     }
 }
 
@@ -94,7 +171,41 @@ extension View {
     }
 }
 
-func kuraSFSymbol(for icon: String?) -> String {
+/// Maps pocket icon keys and real Thai/English pocket names to semantic SF Symbols.
+func kuraSFSymbol(for icon: String?, pocketName: String? = nil) -> String {
+    if let rawName = pocketName?.lowercased(), !rawName.isEmpty {
+        if rawName.contains("shopping") || rawName.contains("ช้อป") || rawName.contains("ซื้อของ") {
+            return "bag.fill"
+        }
+        if rawName.contains("food") || rawName.contains("อาหาร") || rawName.contains("กิน") || rawName.contains("ข้าว") {
+            return "fork.knife"
+        }
+        if rawName.contains("รถ") || rawName.contains("เดินทาง") || rawName.contains("car") || rawName.contains("travel") {
+            return "car.fill"
+        }
+        if rawName.contains("spay") || rawName.contains("ผ่อน") || rawName.contains("บัตร") || rawName.contains("credit") {
+            return "creditcard.fill"
+        }
+        if rawName.contains("bank") || rawName.contains("ธนาคาร") || rawName.contains("กสิกร") || rawName.contains("ttb") || rawName.contains("scb") {
+            return "building.columns.fill"
+        }
+        if rawName.contains("interest") || rawName.contains("ดอกเบี้ย") || rawName.contains("ลงทุน") || rawName.contains("invest") || rawName.contains("dca") {
+            return "chart.line.uptrend.xyaxis"
+        }
+        if rawName.contains("ฉุกเฉิน") || rawName.contains("emergency") || rawName.contains("สำรอง") {
+            return "shield.fill"
+        }
+        if rawName.contains("freedom") || rawName.contains("อิสระ") {
+            return "sparkles"
+        }
+        if rawName.contains("รายปี") || rawName.contains("รายเดือน") || rawName.contains("เก็บ") || rawName.contains("ออม") {
+            return "banknote.fill"
+        }
+        if rawName.contains("บิล") || rawName.contains("bill") {
+            return "doc.text.fill"
+        }
+    }
+
     switch icon ?? "" {
     case "shield": return "shield.fill"
     case "piggy-bank": return "banknote.fill"
@@ -104,6 +215,8 @@ func kuraSFSymbol(for icon: String?) -> String {
     case "car": return "car.fill"
     case "sparkles": return "sparkles"
     case "shopping-bag": return "bag.fill"
+    case "credit-card": return "creditcard.fill"
+    case "landmark": return "building.columns.fill"
     case "heart": return "heart.fill"
     case "home": return "house.fill"
     default: return "wallet.pass.fill"

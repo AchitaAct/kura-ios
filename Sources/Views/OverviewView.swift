@@ -10,6 +10,10 @@ struct OverviewView: View {
         GridItem(.flexible(), spacing: 12)
     ]
 
+    private var recentTxs: [KuraTransaction] {
+        Array(store.sortedTxs.prefix(15))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -23,7 +27,7 @@ struct OverviewView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 28)
             }
-            .background(KuraPalette.canvas(for: scheme).ignoresSafeArea())
+            .background(KuraAmbientBackdrop())
             .refreshable {
                 await store.pullFromGoogleSheet()
             }
@@ -56,10 +60,11 @@ struct OverviewView: View {
     }
 
     private var heroBalanceCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(store.isThai ? "ยอดรวมทุกกระเป๋า" : "Total Balance")
-                    .font(.subheadline)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                KuraToriiMark(size: 18, color: KuraPalette.accent)
+                Text("蔵 · " + (store.isThai ? "ยอดรวมทุกกระเป๋า" : "Total Balance"))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if store.hasCloudSync {
@@ -88,20 +93,39 @@ struct OverviewView: View {
                         .kuraLiquidCapsule(tint: KuraPalette.accent, interactive: true)
                 }
                 Spacer()
-                Text("\(store.state.pockets.count) " + (store.isThai ? "กระเป๋า" : "pockets"))
+                Text("\(store.state.pockets.filter { !($0.hidden ?? false) }.count) " + (store.isThai ? "กระเป๋า" : "pockets"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
         }
         .padding(20)
         .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(KuraPalette.card(for: scheme))
+            ZStack(alignment: .topTrailing) {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(KuraPalette.card(for: scheme))
+                Circle()
+                    .fill(KuraPalette.accent.opacity(scheme == .dark ? 0.14 : 0.08))
+                    .frame(width: 140, height: 140)
+                    .blur(radius: 26)
+                    .offset(x: 34, y: -38)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), lineWidth: 1)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(scheme == .dark ? 0.22 : 0.65),
+                            KuraPalette.accent.opacity(scheme == .dark ? 0.20 : 0.14),
+                            Color.primary.opacity(scheme == .dark ? 0.08 : 0.05)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
         )
     }
 
@@ -136,17 +160,39 @@ struct OverviewView: View {
 
             LazyVGrid(columns: columns, spacing: 12) {
                 ForEach(store.state.pockets.filter { !($0.hidden ?? false) }) { pocket in
+                    let pColor = Color(hex: pocket.color)
+                    let goalT = pocket.goalTarget ?? 0
+                    let budgetL = pocket.budgetLimit ?? 0
+                    let targetVal = goalT > 0 ? goalT : (budgetL > 0 ? budgetL : 0)
+                    let ratio = targetVal > 0 ? min(1.0, max(0.0, pocket.balance / targetVal)) : nil
+
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Image(systemName: kuraSFSymbol(for: pocket.icon))
+                            Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color(hex: pocket.color))
+                                .foregroundStyle(pColor)
                                 .frame(width: 30, height: 30)
-                                .background(Color(hex: pocket.color).opacity(0.18), in: Circle())
+                                .background(pColor.opacity(0.18), in: Circle())
                             Spacer()
-                            Circle()
-                                .fill(Color(hex: pocket.color))
-                                .frame(width: 8, height: 8)
+                            if goalT > 0 || pocket.role == "goal" {
+                                Text(store.isThai ? "เป้า" : "Goal")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(pColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(pColor.opacity(0.16), in: Capsule())
+                            } else if budgetL > 0 || pocket.role == "budget" {
+                                Text(store.isThai ? "งบ" : "Budget")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(pColor)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(pColor.opacity(0.16), in: Capsule())
+                            } else {
+                                Circle()
+                                    .fill(pColor)
+                                    .frame(width: 8, height: 8)
+                            }
                         }
                         Text(pocket.name)
                             .font(.subheadline.weight(.semibold))
@@ -155,10 +201,16 @@ struct OverviewView: View {
                             .font(.title3.weight(.bold))
                             .monospacedDigit()
                             .foregroundStyle(pocket.balance < 0 ? .red : .primary)
+
+                        if let ratio {
+                            ProgressView(value: ratio)
+                                .tint(pColor)
+                                .scaleEffect(y: 0.72)
+                        }
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .kuraLiquidGlass(cornerRadius: 22, tint: Color(hex: pocket.color).opacity(0.10), interactive: true)
+                    .kuraLiquidGlass(cornerRadius: 22, tint: pColor.opacity(0.10), interactive: true)
                 }
             }
         }
@@ -166,11 +218,19 @@ struct OverviewView: View {
 
     private var recentTransactionsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(store.isThai ? "รายการล่าสุด" : "Recent Activity")
-                .font(.headline)
+            HStack {
+                Text(store.isThai ? "รายการล่าสุด" : "Recent Activity")
+                    .font(.headline)
+                Spacer()
+                if !store.state.txs.isEmpty {
+                    Text("\(store.state.txs.count) " + (store.isThai ? "รายการ" : "items"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
 
             VStack(spacing: 0) {
-                ForEach(Array(store.state.txs.prefix(15).enumerated()), id: \.element.id) { index, tx in
+                ForEach(Array(recentTxs.enumerated()), id: \.element.id) { index, tx in
                     HStack(spacing: 12) {
                         Circle()
                             .fill(tx.type == "income" ? Color.green.opacity(0.18) : (tx.type == "transfer" ? Color.blue.opacity(0.18) : Color.red.opacity(0.16)))
@@ -203,7 +263,7 @@ struct OverviewView: View {
                             Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                         }
                     }
-                    if index < min(15, store.state.txs.count) - 1 {
+                    if index < recentTxs.count - 1 {
                         Divider().padding(.leading, 62)
                     }
                 }

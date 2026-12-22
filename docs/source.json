@@ -12,11 +12,11 @@
     "iconURL": "https://achitaact.github.io/kura-ios/icon.png",
     "tintColor": "#EA580C",
     "versions": [{
-      "version": "0.1.2",
-      "date": "2026-12-21T15:45:25Z",
-      "localizedDescription": "Build 4 — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",
-      "downloadURL": "https://github.com/AchitaAct/kura-ios/releases/download/v0.1.2-b4/Kura.ipa",
-      "size": 473332
+      "version": "0.3.0",
+      "date": "2026-12-22T09:19:50Z",
+      "localizedDescription": "Build 6 — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",
+      "downloadURL": "https://github.com/AchitaAct/kura-ios/releases/download/v0.3.0-b6/Kura.ipa",
+      "size": 628218
     }]
   }]
 }

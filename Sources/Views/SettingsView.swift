@@ -66,7 +66,7 @@ struct SettingsView: View {
                 }
 
                 Section(store.isThai ? "เกี่ยวกับแอป" : "About") {
-                    LabeledContent("Version", value: "0.1.0 (Phase 1 Native iOS)")
+                    LabeledContent("Version", value: "0.3.0 (Phase 3 Native iOS)")
                     LabeledContent("Engine", value: "SwiftUI + iOS 26 Liquid Glass")
                 }
             }

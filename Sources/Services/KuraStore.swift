@@ -15,6 +15,7 @@ final class KuraStore: ObservableObject {
     }
     @Published var isSyncing: Bool = false
     @Published var lastSyncMessage: String = ""
+    @Published var hasHydratedFromCloud: Bool = false
 
     /// Lossless backup of the full remote JSON object so pushing never drops extra v3/v4 fields.
     private var rawCloudState: [String: Any] = [:]
@@ -89,7 +90,7 @@ final class KuraStore: ObservableObject {
 
     private func persistAndMaybePush() {
         saveLocal()
-        if hasCloudSync {
+        if hasCloudSync && hasHydratedFromCloud {
             Task { await pushToGoogleSheet() }
         }
     }
@@ -181,6 +182,7 @@ final class KuraStore: ObservableObject {
             name: clean,
             amount: amount,
             dueDay: min(31, max(1, dueDay)),
+            cycle: "monthly",
             pocketId: pocketId,
             lastPaidMonth: nil,
             color: color
@@ -248,6 +250,7 @@ final class KuraStore: ObservableObject {
             amount: amount,
             paid: 0,
             direction: direction,
+            rawType: direction == "owed" ? "receivable" : "owe",
             pocketId: pocketId
         )
         state.debts.append(debt)
@@ -273,7 +276,7 @@ final class KuraStore: ObservableObject {
         persistAndMaybePush()
     }
 
-    // MARK: - Optional Google Sheet Sync
+    // MARK: - Optional Google Sheet Sync (Safe Sheet-First Guard)
 
     func initialSyncIfConfigured() async {
         if hasCloudSync {
@@ -298,7 +301,7 @@ final class KuraStore: ObservableObject {
         do {
             var req = URLRequest(url: url)
             req.cachePolicy = .reloadIgnoringLocalCacheData
-            req.timeoutInterval = 20
+            req.timeoutInterval = 25
             let (data, _) = try await URLSession.shared.data(for: req)
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 lastSyncMessage = isThai ? "ข้อมูลตอบกลับไม่ถูกต้อง" : "Invalid response"
@@ -313,8 +316,9 @@ final class KuraStore: ObservableObject {
                 let stateData = try JSONSerialization.data(withJSONObject: remoteState)
                 let decoded = try JSONDecoder().decode(KuraLocalState.self, from: stateData)
                 self.state = decoded
+                self.hasHydratedFromCloud = true
                 saveLocal()
-                lastSyncMessage = isThai ? "ซิงก์จาก Google Sheet สำเร็จ" : "Synced from Google Sheet"
+                lastSyncMessage = isThai ? "ดึงข้อมูลจาก Google Sheet สำเร็จ (\(decoded.pockets.count) กระเป๋า, \(decoded.txs.count) รายการ)" : "Pulled from Sheet (\(decoded.pockets.count) pockets, \(decoded.txs.count) txs)"
             }
         } catch {
             lastSyncMessage = (isThai ? "ดึงข้อมูลไม่สำเร็จ: " : "Pull failed: ") + error.localizedDescription
@@ -324,6 +328,10 @@ final class KuraStore: ObservableObject {
     func pushToGoogleSheet() async {
         let base = gasURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, let url = URL(string: base) else { return }
+        guard hasHydratedFromCloud, !rawCloudState.isEmpty else {
+            lastSyncMessage = isThai ? "กรุณากด 'ดึงจาก Sheet' ก่อนส่งข้อมูลขึ้นทุกครั้ง" : "Please Pull from Sheet before pushing"
+            return
+        }
         isSyncing = true
         defer { isSyncing = false }
 
@@ -336,17 +344,25 @@ final class KuraStore: ObservableObject {
             }
             rawCloudState = merged
 
+            // Always pass force = false so Code.gs stale-client protection guards Sheet rows.
             let payload: [String: Any] = [
                 "action": "saveFullState",
                 "pin": gasPIN,
-                "args": [merged, true]
+                "args": [merged, false]
             ]
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
-            req.timeoutInterval = 22
+            req.timeoutInterval = 25
             req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-            _ = try await URLSession.shared.data(for: req)
+            let (respData, _) = try await URLSession.shared.data(for: req)
+            if let resp = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
+               let skipped = resp["staleClientSkipped"] as? Bool, skipped {
+                lastSyncMessage = isThai ? "พบข้อมูลใหม่กว่าใน Sheet — กำลังดึงข้อมูลล่าสุดมาอัปเดต..." : "Newer data on Sheet — pulling latest..."
+                isSyncing = false
+                await pullFromGoogleSheet()
+                return
+            }
             lastSyncMessage = isThai ? "บันทึกขึ้น Google Sheet แล้ว" : "Saved to Google Sheet"
         } catch {
             lastSyncMessage = (isThai ? "ส่งข้อมูลไม่สำเร็จ: " : "Push failed: ") + error.localizedDescription

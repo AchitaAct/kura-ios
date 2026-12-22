@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var store: KuraStore
+    @State private var showPushConfirm: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -47,11 +48,11 @@ struct SettingsView: View {
                         Spacer()
 
                         Button {
-                            Task { await store.pushToGoogleSheet() }
+                            showPushConfirm = true
                         } label: {
                             Label(store.isThai ? "ส่งขึ้น Sheet" : "Push", systemImage: "arrow.up.circle")
                         }
-                        .disabled(!store.hasCloudSync || store.isSyncing)
+                        .disabled(!store.hasCloudSync || store.isSyncing || !store.hasHydratedFromCloud)
                     }
 
                     if !store.lastSyncMessage.isEmpty {
@@ -62,15 +63,26 @@ struct SettingsView: View {
                 } header: {
                     Text(store.isThai ? "ซิงก์ Google Sheet (ทางเลือกเสริม)" : "Google Sheet Sync (Optional)")
                 } footer: {
-                    Text(store.isThai ? "แอปเก็บข้อมูลในเครื่องเป็นหลักโดยอัตโนมัติ หากใส่ URL ของ Code.gs จะซิงก์ข้อมูลชุดเดียวกับ Kura เว็บได้ทันที" : "Data is stored locally by default. Optionally paste your Code.gs URL to sync with Kura Web.")
+                    Text(store.isThai ? "เพื่อความปลอดภัย ปุ่ม 'ส่งขึ้น Sheet' จะเปิดให้กดได้หลังจาก 'ดึงจาก Sheet' สำเร็จแล้วเท่านั้น" : "For safety, Push is enabled only after pulling the latest data from Google Sheet.")
                 }
 
                 Section(store.isThai ? "เกี่ยวกับแอป" : "About") {
-                    LabeledContent("Version", value: "0.3.0 (Phase 3 Native iOS)")
+                    LabeledContent("Version", value: "0.3.1 (Safe Sheet Sync)")
                     LabeledContent("Engine", value: "SwiftUI + iOS 26 Liquid Glass")
                 }
             }
             .navigationTitle(store.isThai ? "ตั้งค่า" : "Settings")
+            .alert(
+                store.isThai ? "ยืนยันส่งข้อมูลขึ้น Google Sheet?" : "Push changes to Google Sheet?",
+                isPresented: $showPushConfirm
+            ) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+                Button(store.isThai ? "ส่งขึ้น Sheet" : "Push") {
+                    Task { await store.pushToGoogleSheet() }
+                }
+            } message: {
+                Text(store.isThai ? "ระบบจะอัปเดตข้อมูลล่าสุดจากเครื่องขึ้นไปยัง Google Sheet โดยยังคงตัวป้องกันข้อมูลซ้ำซ้อนไว้" : "This will sync your current changes to Google Sheet with stale-client protection enabled.")
+            }
         }
     }
 }

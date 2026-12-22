@@ -64,8 +64,8 @@ struct OverviewView: View {
                 }
 
                 morphingActionFab
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 18)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 14)
             }
             .navigationTitle("Kura")
             .navigationBarTitleDisplayMode(.inline)
@@ -167,7 +167,7 @@ struct OverviewView: View {
                 Image(systemName: isFabExpanded ? "xmark" : "plus")
                     .font(.title2.weight(.bold))
                     .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
+                    .frame(width: 52, height: 52)
                     .kuraLiquidCircle(tint: KuraPalette.accent, interactive: true)
                     .kuraGlassID("fab_main", in: glassMorphNS)
             }
@@ -213,19 +213,26 @@ struct OverviewView: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                 Spacer()
-                if store.hasCloudSync {
-                    Label(store.isSyncing ? (store.isThai ? "กำลังซิงก์" : "Syncing") : "Sheet", systemImage: "checkmark.icloud.fill")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.green)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .kuraLiquidCapsule(interactive: false)
+                HStack(spacing: 6) {
+                    Text("\(store.visiblePockets.count) " + (store.isThai ? "กระเป๋า" : "pockets"))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    if store.hasCloudSync {
+                        Label(store.isSyncing ? (store.isThai ? "ซิงก์" : "Sync") : "Sheet", systemImage: "checkmark.icloud.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.green)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .kuraLiquidCapsule(interactive: false)
+                    }
                 }
             }
             Text(KuraDateHelper.formatMoney(store.totalBalance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                 .font(.system(size: 38, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
             HStack(spacing: 10) {
                 Button {
@@ -233,25 +240,29 @@ struct OverviewView: View {
                 } label: {
                     Label(store.isThai ? "บันทึกรายการ" : "Quick Log", systemImage: "plus.circle.fill")
                         .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
+                        .padding(.horizontal, 15)
+                        .padding(.vertical, 10)
                         .kuraLiquidCapsule(tint: KuraPalette.accent, interactive: true)
                 }
+                .buttonStyle(.plain)
+
                 Button {
                     onOpenSplitIncome()
                 } label: {
                     Label(store.isThai ? "แบ่งรายรับ" : "Split", systemImage: "arrow.triangle.branch")
                         .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 9)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
                         .kuraLiquidCapsule(interactive: true)
                 }
                 .buttonStyle(.plain)
-                Spacer()
-                Text("\(store.visiblePockets.count) " + (store.isThai ? "กระเป๋า" : "pockets"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+                Spacer(minLength: 0)
             }
             .padding(.top, 2)
         }

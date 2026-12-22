@@ -92,7 +92,7 @@ struct SettingsView: View {
                 }
 
                 Section(store.isThai ? "เกี่ยวกับแอป" : "About") {
-                    LabeledContent("Version", value: "0.4.0 (Mega Update)")
+                    LabeledContent("Version", value: "0.4.1 (UI Polish)")
                     LabeledContent("Engine", value: "SwiftUI + iOS 26 Liquid Glass")
                 }
             }

@@ -110,8 +110,17 @@ struct KuraBill: Identifiable, Codable, Hashable {
     var note: String?
 
     var isYearly: Bool {
-        let low = (cycle ?? "monthly").lowercased()
-        return low == "yearly" || low == "annual" || low == "รายปี"
+        let low = (cycle ?? "").lowercased()
+        if low.contains("year") || low.contains("annual") || low.contains("รายปี") {
+            return true
+        }
+        if let dt = dueText?.lowercased(), !dt.isEmpty {
+            let monthHints = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+            if monthHints.contains(where: { dt.contains($0) }) {
+                return true
+            }
+        }
+        return false
     }
 
     init(id: String, name: String, amount: Double, dueDay: Int, dueText: String? = nil, cycle: String? = "monthly", pocketId: String? = nil, lastPaidMonth: String? = nil, color: String? = nil, note: String? = nil) {
@@ -128,7 +137,7 @@ struct KuraBill: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, amount, price, dueDay, dueDate, dueText, cycle, pocketId, lastPaidMonth, paid, color, note
+        case id, name, title, amount, price, dueDay, dueDate, dueText, cycle, type, pocketId, lastPaidMonth, paid, color, note
     }
 
     init(from decoder: Decoder) throws {
@@ -138,7 +147,7 @@ struct KuraBill: Identifiable, Codable, Hashable {
         self.amount = decodeFlexibleDouble(c, keys: [.amount, .price], defaultValue: 0)
         self.dueDay = min(31, max(1, decodeFlexibleInt(c, keys: [.dueDay, .dueDate, .dueText], defaultValue: 1)))
         self.dueText = try? c.decode(String.self, forKey: .dueText)
-        self.cycle = (try? c.decode(String.self, forKey: .cycle)) ?? "monthly"
+        self.cycle = decodeFlexibleString(c, keys: [.cycle, .type], defaultValue: "monthly")
         self.pocketId = try? c.decode(String.self, forKey: .pocketId)
         if let lpm = try? c.decode(String.self, forKey: .lastPaidMonth), !lpm.isEmpty {
             self.lastPaidMonth = lpm
@@ -193,7 +202,7 @@ struct KuraShoppingItem: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, amount, price, pocketId, bought, done, purchased, owned, note, spec, category, phase, priority, timeline
+        case id, name, title, amount, price, pocketId, bought, done, purchased, owned, note, spec, category, phase, priority, timeline, when
     }
 
     init(from decoder: Decoder) throws {
@@ -211,7 +220,7 @@ struct KuraShoppingItem: Identifiable, Codable, Hashable {
         self.category = try? c.decode(String.self, forKey: .category)
         self.phase = try? c.decode(String.self, forKey: .phase)
         self.priority = try? c.decode(String.self, forKey: .priority)
-        self.timeline = try? c.decode(String.self, forKey: .timeline)
+        self.timeline = (try? c.decode(String.self, forKey: .timeline)) ?? (try? c.decode(String.self, forKey: .when))
     }
 
     func encode(to encoder: Encoder) throws {

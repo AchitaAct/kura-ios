@@ -11,7 +11,7 @@
     "localizedDescription": "Kura Native iOS with Apple iOS 26 Liquid Glass. Offline-first with optional Google Sheet sync.",
     "iconURL": "https://achitaact.github.io/kura-ios/icon.png",
     "tintColor": "#EA580C",
-    "versions": [{
+    "versions": [{"version": "0.5.1", "date": "2026-12-23T06:51:56Z", "localizedDescription": "Build 14 – True Kura Web v4 UI Restoration, Hikido Shoji Splash & Bill Due Reminders", "downloadURL": "https://github.com/AchitaAct/kura-ios/releases/download/v0.5.1-b14/Kura.ipa", "size": 2191524}, {
       "version": "0.4.1",
       "date": "2026-12-23T06:50:57Z",
       "localizedDescription": "Build 13 — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",

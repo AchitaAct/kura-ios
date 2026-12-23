@@ -4,6 +4,7 @@ struct CalendarOverviewSection: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
+    var monthKey: String? = nil
     let onSelectTx: (KuraTransaction) -> Void
 
     @State private var displayMonthKey: String = KuraDateHelper.currentMonthKey()
@@ -64,7 +65,7 @@ struct CalendarOverviewSection: View {
                 .buttonStyle(.plain)
 
                 Spacer()
-                Text(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai))
+                Text(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
                     .font(.subheadline.weight(.bold))
                 Spacer()
 
@@ -121,7 +122,7 @@ struct CalendarOverviewSection: View {
                         .frame(height: 38)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? KuraPalette.accent : Color.clear)
+                                .fill(isSelected ? store.accentColor : Color.clear)
                         )
                     }
                     .buttonStyle(.plain)
@@ -144,7 +145,7 @@ struct CalendarOverviewSection: View {
             let dayBills = monthlyBillsByDay[selectedDay] ?? []
 
             VStack(alignment: .leading, spacing: 8) {
-                Text((store.isThai ? "วันที่ " : "Day ") + "\(selectedDay) · \(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai))")
+                Text((store.isThai ? "วันที่ " : "Day ") + "\(selectedDay) · \(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))")
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
 
@@ -198,11 +199,17 @@ struct CalendarOverviewSection: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(KuraPalette.card(for: scheme)))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.primary.opacity(scheme == .dark ? 0.14 : 0.08), lineWidth: 1)
-        )
+        .kuraCardGlass(cornerRadius: 22)
+        .onAppear {
+            if let monthKey, !monthKey.isEmpty {
+                displayMonthKey = monthKey
+            }
+        }
+        .onChange(of: monthKey) { _, newVal in
+            if let newVal, !newVal.isEmpty {
+                displayMonthKey = newVal
+            }
+        }
     }
 
     private func legendDot(color: Color, label: String) -> some View {

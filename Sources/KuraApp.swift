@@ -12,20 +12,19 @@ struct KuraApp: App {
                     .environmentObject(store)
 
                 if showSplash {
-                    SplashView()
-                        .transition(.opacity)
-                        .zIndex(10)
+                    SplashView {
+                        withAnimation(.easeOut(duration: 0.28)) {
+                            showSplash = false
+                        }
+                    }
+                    .environmentObject(store)
+                    .transition(.opacity)
+                    .zIndex(10)
                 }
             }
             .preferredColorScheme(store.preferredColorScheme)
-            .task {
-                async let syncTask: Void = store.initialSyncIfConfigured()
-                try? await Task.sleep(nanoseconds: 750_000_000)
-                withAnimation(.easeOut(duration: 0.38)) {
-                    showSplash = false
-                }
-                _ = await syncTask
-            }
+            .dynamicTypeSize(store.fontScaleLarge ? .large : .medium)
+            .tint(store.accentColor)
         }
     }
 }

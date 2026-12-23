@@ -2,72 +2,107 @@ import SwiftUI
 
 struct RootTabView: View {
     @EnvironmentObject private var store: KuraStore
+
     @State private var selectedTab: Int = 0
+    @State private var planSection: Int = 0
     @State private var quickLogType: KuraTxType? = nil
     @State private var showSplitIncome: Bool = false
 
-    var body: some View {
-        tabContainer
-            .tint(KuraPalette.accent)
-            .sheet(item: $quickLogType) { txType in
-                QuickLogSheet(initialType: txType)
-                    .environmentObject(store)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showSplitIncome) {
-                SplitIncomeSheet()
-                    .environmentObject(store)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
+    private func navigateToPlan(section: Int) {
+        planSection = section
+        withAnimation(.easeInOut(duration: 0.2)) {
+            selectedTab = 3
+        }
     }
 
-    @ViewBuilder
-    private var tabContainer: some View {
-        if #available(iOS 26.0, *) {
-            TabView(selection: $selectedTab) {
-                Tab(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill", value: 0) {
-                    OverviewView(
-                        onOpenQuickLog: { type in quickLogType = type },
-                        onOpenSplitIncome: { showSplitIncome = true }
-                    )
-                }
-                Tab(store.isThai ? "สถิติ" : "Stats", systemImage: "chart.pie.fill", value: 1) {
-                    StatsView()
-                }
-                Tab(store.isThai ? "เป้าหมาย" : "Goals", systemImage: "target", value: 2) {
-                    GoalsView()
-                }
-                Tab(store.isThai ? "วางแผน" : "Plan", systemImage: "list.bullet.rectangle.portrait.fill", value: 3) {
-                    PlanView()
-                }
-                Tab(store.isThai ? "ตั้งค่า" : "Settings", systemImage: "gearshape.fill", value: 4) {
-                    SettingsView()
-                }
-            }
-            .tabBarMinimizeBehavior(.onScrollDown)
-        } else {
+    var body: some View {
+        ZStack(alignment: .bottom) {
             TabView(selection: $selectedTab) {
                 OverviewView(
                     onOpenQuickLog: { type in quickLogType = type },
-                    onOpenSplitIncome: { showSplitIncome = true }
+                    onOpenSplitIncome: { showSplitIncome = true },
+                    onNavigatePlan: { sec in navigateToPlan(section: sec) },
+                    onNavigateSummary: {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            selectedTab = 1
+                        }
+                    }
                 )
-                .tabItem { Label(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill") }
                 .tag(0)
-                StatsView()
-                    .tabItem { Label(store.isThai ? "สถิติ" : "Stats", systemImage: "chart.pie.fill") }
+                .tabItem {
+                    Label(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill")
+                }
+
+                StatsView(onOpenQuickLog: { type in quickLogType = type })
                     .tag(1)
+                    .tabItem {
+                        Label(store.isThai ? "สรุป" : "Summary", systemImage: "chart.pie.fill")
+                    }
+
                 GoalsView()
-                    .tabItem { Label(store.isThai ? "เป้าหมาย" : "Goals", systemImage: "target") }
                     .tag(2)
-                PlanView()
-                    .tabItem { Label(store.isThai ? "วางแผน" : "Plan", systemImage: "list.bullet.rectangle.portrait.fill") }
+                    .tabItem {
+                        Label(store.isThai ? "เป้าหมาย" : "Goals", systemImage: "target")
+                    }
+
+                PlanView(section: $planSection)
                     .tag(3)
+                    .tabItem {
+                        Label(store.isThai ? "วางแผน" : "Plan", systemImage: "doc.text.fill")
+                    }
+
                 SettingsView()
-                    .tabItem { Label(store.isThai ? "ตั้งค่า" : "Settings", systemImage: "gearshape.fill") }
                     .tag(4)
+                    .tabItem {
+                        Label(store.isThai ? "ตั้งค่า" : "Settings", systemImage: "gearshape.fill")
+                    }
             }
+            .tint(store.accentColor)
+
+            // Floating Liquid Glass 5-second Undo Toast
+            if store.lastDeletedTx != nil {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash.slash.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(store.accentColor)
+                    Text(store.undoMessage)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            store.undoDeleteTransaction()
+                        }
+                    } label: {
+                        Text(store.isThai ? "เลิกทำ" : "Undo")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .kuraLiquidCapsule(tint: store.accentColor, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .kuraLiquidCapsule(interactive: false)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 68)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: store.lastDeletedTx?.id)
+        .sheet(item: $quickLogType) { txType in
+            QuickLogSheet(initialType: txType)
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSplitIncome) {
+            SplitIncomeSheet()
+                .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 }

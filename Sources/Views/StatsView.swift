@@ -1,26 +1,22 @@
 import SwiftUI
 import Charts
 
-private struct MonthlyBarPoint: Identifiable {
-    let id: String
-    let monthLabel: String
-    let series: String
-    let amount: Double
-}
-
 struct StatsView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
+    var onOpenQuickLog: (KuraTxType) -> Void
+
     @State private var selectedMonthKey: String = KuraDateHelper.currentMonthKey()
     @State private var showAllTime: Bool = false
-    @State private var txMode: KuraTxType = .expense
+    @State private var mode: String = "expense" // "expense" | "income" | "transfer"
+    @State private var compareMode: String = "mtd" // "mtd" (วันที่ 1–N) | "full" (เต็มเดือน)
 
     private var currentMonthKey: String { KuraDateHelper.currentMonthKey() }
 
     private var scopedTxs: [KuraTransaction] {
         if showAllTime { return store.state.txs }
-        return store.state.txs.filter { $0.date.hasPrefix(selectedMonthKey) }
+        return store.state.txs.filter { KuraDateHelper.monthKey(from: $0.date) == selectedMonthKey }
     }
 
     private var totalIncome: Double {
@@ -31,196 +27,364 @@ struct StatsView: View {
         scopedTxs.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount }
     }
 
-    private var netFlow: Double {
-        totalIncome - totalExpense
+    private var totalTransfer: Double {
+        // Count each transfer once
+        scopedTxs.filter { $0.type == "transfer" }.reduce(0) { $0 + $1.amount }
     }
 
-    private var modeBreakdown: [(id: String, name: String, total: Double, color: Color)] {
-        let filtered = scopedTxs.filter { $0.type == txMode.rawValue }
-        let grouped = Dictionary(grouping: filtered, by: \.pocketId)
-        return grouped.compactMap { pid, items in
-            let sum = items.reduce(0) { $0 + $1.amount }
-            guard sum > 0 else { return nil }
-            let pk = store.state.pockets.first(where: { $0.id == pid })
-            return (pid, pk?.name ?? (store.isThai ? "อื่นๆ" : "Other"), sum, Color(hex: pk?.color ?? "#EA580C"))
-        }.sorted { $0.total > $1.total }
+    private var netAmount: Double { totalIncome - totalExpense }
+
+    struct PocketSlice: Identifiable {
+        let id: String
+        let name: String
+        let colorHex: String
+        let amount: Double
+        let pct: Double
     }
 
-    private var modeTotal: Double {
-        modeBreakdown.reduce(0) { $0 + $1.total }
+    private var breakdownSlices: [PocketSlice] {
+        var totals: [String: Double] = [:]
+        for tx in scopedTxs where tx.type == mode {
+            totals[tx.pocketId, default: 0] += tx.amount
+        }
+        let grand = totals.values.reduce(0, +)
+        guard grand > 0 else { return [] }
+        return totals.map { pid, amt in
+            let p = store.pocket(for: pid)
+            return PocketSlice(
+                id: pid,
+                name: p?.name ?? store.pocketName(for: pid),
+                colorHex: p?.color ?? "#EA580C",
+                amount: amt,
+                pct: (amt / grand) * 100
+            )
+        }
+        .sorted { $0.amount > $1.amount }
     }
 
-    private var sixMonthSeries: [MonthlyBarPoint] {
+    struct PocketDelta: Identifiable {
+        let id: String
+        let name: String
+        let colorHex: String
+        let currentVal: Double
+        let prevVal: Double
+        var diff: Double { currentVal - prevVal }
+    }
+
+    /// Top 3 changed pockets comparing current month vs previous month (either 1..N MTD or full month).
+    private var top3ChangedPockets: [PocketDelta] {
+        let prevMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: selectedMonthKey)
+        let todayDay = Calendar(identifier: .gregorian).component(.day, from: Date())
+        let mtdCutoff = compareMode == "mtd" ? todayDay : 31
+
+        func sumExpense(monthKey: String, maxDay: Int) -> [String: Double] {
+            var map: [String: Double] = [:]
+            for tx in store.state.txs where tx.type == "expense" && KuraDateHelper.monthKey(from: tx.date) == monthKey {
+                let day = Int(tx.date.suffix(2)) ?? 1
+                if day <= maxDay {
+                    map[tx.pocketId, default: 0] += tx.amount
+                }
+            }
+            return map
+        }
+
+        let curMap = sumExpense(monthKey: selectedMonthKey, maxDay: mtdCutoff)
+        let prevMap = sumExpense(monthKey: prevMonthKey, maxDay: mtdCutoff)
+        let allIds = Set(curMap.keys).union(prevMap.keys)
+
+        return allIds.map { pid in
+            let p = store.pocket(for: pid)
+            return PocketDelta(
+                id: pid,
+                name: p?.name ?? store.pocketName(for: pid),
+                colorHex: p?.color ?? "#EA580C",
+                currentVal: curMap[pid] ?? 0,
+                prevVal: prevMap[pid] ?? 0
+            )
+        }
+        .sorted { abs($0.diff) > abs($1.diff) }
+        .prefix(3)
+        .map { $0 }
+    }
+
+    struct MonthlyBarPoint: Identifiable {
+        let id: String
+        let monthLabel: String
+        let kind: String
+        let amount: Double
+    }
+
+    private var sixMonthPoints: [MonthlyBarPoint] {
         let keys = KuraDateHelper.recentMonthKeys(count: 6)
         var points: [MonthlyBarPoint] = []
-        let incLabel = store.isThai ? "รายรับ" : "Income"
-        let expLabel = store.isThai ? "รายจ่าย" : "Expense"
-        for key in keys {
-            let label = KuraDateHelper.shortMonthLabel(key, isThai: store.isThai)
-            let mTxs = store.state.txs.filter { $0.date.hasPrefix(key) }
-            let inc = mTxs.filter { $0.type == "income" }.reduce(0) { $0 + $1.amount }
-            let exp = mTxs.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount }
-            points.append(MonthlyBarPoint(id: key + "_inc", monthLabel: label, series: incLabel, amount: inc))
-            points.append(MonthlyBarPoint(id: key + "_exp", monthLabel: label, series: expLabel, amount: exp))
+        for mk in keys {
+            let label = KuraDateHelper.shortMonthLabel(mk, isThai: store.isThai)
+            let txs = store.state.txs.filter { KuraDateHelper.monthKey(from: $0.date) == mk }
+            let inc = txs.filter { $0.type == "income" }.reduce(0) { $0 + $1.amount }
+            let exp = txs.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount }
+            points.append(MonthlyBarPoint(id: mk + "_inc", monthLabel: label, kind: store.isThai ? "รายรับ" : "Income", amount: inc))
+            points.append(MonthlyBarPoint(id: mk + "_exp", monthLabel: label, kind: store.isThai ? "รายจ่าย" : "Expense", amount: exp))
         }
         return points
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    // Month Selector + All Time Toggle
-                    HStack(spacing: 10) {
-                        Button {
-                            showAllTime = false
-                            selectedMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: selectedMonthKey)
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(width: 34, height: 34)
-                                .kuraLiquidCircle(interactive: true)
-                        }
-                        .buttonStyle(.plain)
+        ZStack(alignment: .top) {
+            KuraAmbientBackdrop()
 
-                        Text(showAllTime ? (store.isThai ? "ทุกเดือน (ทั้งหมด)" : "All Time") : KuraDateHelper.monthDisplay(selectedMonthKey, isThai: store.isThai))
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                KuraTopHeaderBar(
+                    subtitle: store.isThai ? "สรุป" : "Summary",
+                    primaryTitle: store.isThai ? "บันทึก" : "Log",
+                    primaryIcon: "plus",
+                    onPrimaryAction: { onOpenQuickLog(.expense) }
+                )
 
-                        Button {
-                            showAllTime = false
-                            let next = KuraDateHelper.monthKey(offsetBy: 1, from: selectedMonthKey)
-                            if next <= currentMonthKey {
-                                selectedMonthKey = next
-                            }
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(width: 34, height: 34)
-                                .kuraLiquidCircle(interactive: true)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 14) {
+                        periodBar
+                        kpiRow
+                        modeSwitcherCard
+                        if !showAllTime {
+                            topChangedPocketsCard
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!showAllTime && selectedMonthKey >= currentMonthKey)
-                        .opacity((!showAllTime && selectedMonthKey >= currentMonthKey) ? 0.35 : 1.0)
-
-                        Button {
-                            withAnimation(.snappy) { showAllTime.toggle() }
-                        } label: {
-                            Text(store.isThai ? "ทั้งหมด" : "All")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(showAllTime ? .white : .primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .kuraLiquidCapsule(tint: showAllTime ? KuraPalette.accent : nil, interactive: true)
-                        }
-                        .buttonStyle(.plain)
+                        sixMonthTrendCard
                     }
-
-                    // Summary Row
-                    HStack(spacing: 10) {
-                        statCard(title: store.isThai ? "รายรับ" : "Income", value: totalIncome, color: .green)
-                        statCard(title: store.isThai ? "รายจ่าย" : "Expense", value: totalExpense, color: .red)
-                        statCard(title: store.isThai ? "สุทธิ" : "Net", value: netFlow, color: netFlow >= 0 ? .mint : .orange)
-                    }
-
-                    // Mode Switcher + Donut Breakdown
-                    VStack(alignment: .leading, spacing: 14) {
-                        Picker("", selection: $txMode) {
-                            ForEach(KuraTxType.allCases) { mode in
-                                Text(mode.label(isThai: store.isThai)).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-
-                        HStack {
-                            Text(store.isThai ? "สัดส่วน\(txMode.label(isThai: true))ตามกระเป๋า" : "\(txMode.label(isThai: false)) by Pocket")
-                                .font(.headline)
-                            Spacer()
-                            Text(KuraDateHelper.formatMoney(modeTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.subheadline.weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if modeBreakdown.isEmpty {
-                            Text(store.isThai ? "ยังไม่มีข้อมูลในช่วงเวลานี้" : "No data for this period")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 140)
-                        } else {
-                            Chart(modeBreakdown, id: \.id) { item in
-                                SectorMark(
-                                    angle: .value("Amount", item.total),
-                                    innerRadius: .ratio(0.58),
-                                    angularInset: 2
-                                )
-                                .foregroundStyle(item.color)
-                                .cornerRadius(6)
-                            }
-                            .frame(height: 200)
-
-                            ForEach(modeBreakdown, id: \.id) { item in
-                                let pct = modeTotal > 0 ? Int((item.total / modeTotal) * 100) : 0
-                                HStack {
-                                    Circle().fill(item.color).frame(width: 10, height: 10)
-                                    Text(item.name).font(.subheadline)
-                                    Spacer()
-                                    Text("\(pct)%")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 38, alignment: .trailing)
-                                    Text(KuraDateHelper.formatMoney(item.total, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(.subheadline.weight(.semibold))
-                                        .monospacedDigit()
-                                }
-                            }
-                        }
-                    }
-                    .padding(18)
-                    .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KuraPalette.card(for: scheme)))
-
-                    // 6-Month Bar Chart Comparison
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(store.isThai ? "เปรียบเทียบรายรับ–รายจ่าย 6 เดือน" : "6-Month Income vs Expense")
-                            .font(.headline)
-
-                        Chart(sixMonthSeries) { point in
-                            BarMark(
-                                x: .value("Month", point.monthLabel),
-                                y: .value("Amount", point.amount)
-                            )
-                            .foregroundStyle(by: .value("Type", point.series))
-                            .position(by: .value("Type", point.series))
-                            .cornerRadius(5)
-                        }
-                        .chartForegroundStyleScale([
-                            (store.isThai ? "รายรับ" : "Income"): Color.green,
-                            (store.isThai ? "รายจ่าย" : "Expense"): KuraPalette.accent
-                        ])
-                        .frame(height: 210)
-                    }
-                    .padding(18)
-                    .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(KuraPalette.card(for: scheme)))
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 28)
                 }
-                .padding(16)
             }
-            .background(KuraAmbientBackdrop())
-            .navigationTitle(store.isThai ? "สถิติ" : "Stats")
         }
     }
 
-    private func statCard(title: String, value: Double, color: Color) -> some View {
+    private var periodBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Button {
+                    showAllTime = false
+                    selectedMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: selectedMonthKey)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.caption.weight(.bold))
+                        .frame(width: 28, height: 28)
+                        .kuraLiquidCircle(interactive: true)
+                }
+                .buttonStyle(.plain)
+
+                Text(showAllTime
+                     ? (store.isThai ? "ข้อมูลทั้งหมด" : "All Time")
+                     : KuraDateHelper.monthDisplay(selectedMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                    .font(.subheadline.weight(.bold))
+                    .frame(minWidth: 96)
+
+                Button {
+                    if !showAllTime && selectedMonthKey < currentMonthKey {
+                        selectedMonthKey = KuraDateHelper.monthKey(offsetBy: 1, from: selectedMonthKey)
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle((showAllTime || selectedMonthKey >= currentMonthKey) ? Color.secondary.opacity(0.35) : Color.primary)
+                        .frame(width: 28, height: 28)
+                        .kuraLiquidCircle(interactive: !showAllTime && selectedMonthKey < currentMonthKey)
+                }
+                .buttonStyle(.plain)
+                .disabled(showAllTime || selectedMonthKey >= currentMonthKey)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .kuraLiquidCapsule(interactive: false)
+
+            Spacer()
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showAllTime.toggle()
+                }
+            } label: {
+                Text(store.isThai ? "ทั้งหมด" : "All")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(showAllTime ? .white : .primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .kuraLiquidCapsule(tint: showAllTime ? store.accentColor : nil, interactive: true)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var kpiRow: some View {
+        HStack(spacing: 8) {
+            kpiCard(title: store.isThai ? "รายรับ" : "Income", value: totalIncome, color: .green)
+            kpiCard(title: store.isThai ? "รายจ่าย" : "Expense", value: totalExpense, color: .red)
+            kpiCard(title: store.isThai ? "สุทธิ" : "Net", value: netAmount, color: netAmount >= 0 ? .green : .red)
+        }
+    }
+
+    private func kpiCard(title: String, value: Double, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
             Text(KuraDateHelper.formatMoney(value, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                .font(.subheadline.weight(.bold))
+                .font(.system(size: 14, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .kuraLiquidGlass(cornerRadius: 18, tint: color.opacity(0.08), interactive: false)
+        .kuraCardGlass(cornerRadius: 18, tint: color.opacity(0.06))
+    }
+
+    private var modeSwitcherCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            KuraSegmentedPill(
+                selection: $mode,
+                items: [
+                    ("expense", store.isThai ? "↑ รายจ่าย" : "↑ Expense", nil),
+                    ("income", store.isThai ? "↓ รายรับ" : "↓ Income", nil),
+                    ("transfer", store.isThai ? "⇄ ย้ายเงิน" : "⇄ Transfer", nil)
+                ]
+            )
+
+            let currentTotal = mode == "income" ? totalIncome : (mode == "transfer" ? totalTransfer : totalExpense)
+
+            if breakdownSlices.isEmpty {
+                Text(store.isThai ? "ไม่มีรายการในช่วงเวลานี้" : "No transactions in this period")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else {
+                ZStack {
+                    Chart(breakdownSlices) { slice in
+                        SectorMark(
+                            angle: .value("Amount", slice.amount),
+                            innerRadius: .ratio(0.62),
+                            angularInset: 2
+                        )
+                        .cornerRadius(6)
+                        .foregroundStyle(Color(hex: slice.colorHex))
+                    }
+                    .frame(height: 190)
+
+                    VStack(spacing: 2) {
+                        Text(mode == "income" ? (store.isThai ? "รวมรายรับ" : "Total Income")
+                             : (mode == "transfer" ? (store.isThai ? "รวมย้ายเงิน" : "Total Transfer")
+                                : (store.isThai ? "รวมรายจ่าย" : "Total Expense")))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(KuraDateHelper.formatMoney(currentTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(.subheadline.weight(.bold))
+                            .monospacedDigit()
+                    }
+                }
+
+                VStack(spacing: 8) {
+                    ForEach(breakdownSlices) { slice in
+                        HStack(spacing: 10) {
+                            Circle()
+                                .fill(Color(hex: slice.colorHex))
+                                .frame(width: 10, height: 10)
+                            Text(slice.name)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            Spacer()
+                            Text(String(format: "%.1f%%", slice.pct))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(KuraDateHelper.formatMoney(slice.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                .font(.subheadline.weight(.bold))
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .kuraCardGlass(cornerRadius: 22)
+    }
+
+    private var topChangedPocketsCard: some View {
+        let todayDay = Calendar(identifier: .gregorian).component(.day, from: Date())
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(store.isThai ? "กระเป๋าที่เปลี่ยนแปลงมากสุด" : "Top Changed Pockets")
+                    .font(.subheadline.weight(.bold))
+                Spacer()
+                HStack(spacing: 4) {
+                    Button {
+                        compareMode = "mtd"
+                    } label: {
+                        Text(store.isThai ? "วันที่ 1–\(todayDay)" : "Day 1–\(todayDay)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(compareMode == "mtd" ? .white : .secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .kuraLiquidCapsule(tint: compareMode == "mtd" ? store.accentColor : nil, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        compareMode = "full"
+                    } label: {
+                        Text(store.isThai ? "เต็มเดือน" : "Full Month")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(compareMode == "full" ? .white : .secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .kuraLiquidCapsule(tint: compareMode == "full" ? store.accentColor : nil, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if top3ChangedPockets.isEmpty {
+                Text(store.isThai ? "ยังไม่มีข้อมูลเปรียบเทียบกับเดือนก่อน" : "Not enough data to compare with last month")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(top3ChangedPockets) { item in
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(Color(hex: item.colorHex))
+                            .frame(width: 9, height: 9)
+                        Text(item.name)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                        Spacer()
+                        Text((item.diff >= 0 ? "+" : "") + KuraDateHelper.formatMoney(item.diff, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(.subheadline.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(item.diff > 0 ? .red : .green)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .kuraCardGlass(cornerRadius: 22)
+    }
+
+    private var sixMonthTrendCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(store.isThai ? "แนวโน้มรายรับ-รายจ่าย 6 เดือน" : "6-Month Income vs Expense")
+                .font(.subheadline.weight(.bold))
+
+            Chart(sixMonthPoints) { pt in
+                BarMark(
+                    x: .value("Month", pt.monthLabel),
+                    y: .value("Amount", pt.amount)
+                )
+                .position(by: .value("Kind", pt.kind))
+                .foregroundStyle(pt.kind == (store.isThai ? "รายรับ" : "Income") ? Color.green : Color.red)
+                .cornerRadius(4)
+            }
+            .frame(height: 180)
+        }
+        .padding(16)
+        .kuraCardGlass(cornerRadius: 22)
     }
 }

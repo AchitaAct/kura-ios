@@ -1,22 +1,21 @@
 import SwiftUI
 import Charts
 
-private struct DCATimelinePoint: Identifiable {
-    let id: String
-    let date: Date
-    let cumulativeCost: Double
-}
-
 struct GoalsView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
-    @State private var topTab: Int = 0 // 0 = Goals & Budgets, 1 = Portfolio DCA
-    @State private var filter: String = "all"
-    @State private var dcaRange: String = "ALL" // 3M, 1Y, ALL
-    @State private var showAddGoalPocket: Bool = false
+    @State private var mainTab: Int = 0 // 0 = Goals & Budgets, 1 = Portfolio DCA
+    @State private var goalFilter: String = "all" // "all" | "goal" | "budget"
+    @State private var budgetDisplayMode: String = "spent" // "spent" | "remaining"
+    @State private var portfolioRange: String = "all" // "3m" | "1y" | "all"
+
+    @State private var showAddPocket: Bool = false
+    @State private var addPocketRole: String = "goal"
     @State private var editingPocket: KuraPocket? = nil
+
     @State private var showAddPortfolio: Bool = false
+    @State private var editingPortfolio: KuraPortfolioItem? = nil
 
     private var goalPockets: [KuraPocket] {
         store.state.pockets.filter { ($0.goalTarget ?? 0) > 0 || $0.role == "goal" }
@@ -26,415 +25,544 @@ struct GoalsView: View {
         store.state.pockets.filter { ($0.budgetLimit ?? 0) > 0 || $0.role == "budget" }
     }
 
-    private var totalSaved: Double { goalPockets.reduce(0) { $0 + $1.balance } }
-    private var totalRemainingBudget: Double { budgetPockets.reduce(0) { $0 + $1.balance } }
-
-    // DCA Portfolio computations
-    private var filteredPortfolio: [KuraPortfolioItem] {
-        let cal = Calendar(identifier: .gregorian)
-        let now = Date()
-        return store.state.portfolio.filter { item in
-            let d = KuraDateHelper.date(from: item.date)
-            if dcaRange == "3M" {
-                let cutoff = cal.date(byAdding: .month, value: -3, to: now) ?? now
-                return d >= cutoff
-            } else if dcaRange == "1Y" {
-                let cutoff = cal.date(byAdding: .year, value: -1, to: now) ?? now
-                return d >= cutoff
+    private var filteredGoalBudgetPockets: [KuraPocket] {
+        switch goalFilter {
+        case "goal": return goalPockets
+        case "budget": return budgetPockets
+        default:
+            var seen = Set<String>()
+            var res: [KuraPocket] = []
+            for p in goalPockets + budgetPockets {
+                if !seen.contains(p.id) {
+                    seen.insert(p.id)
+                    res.append(p)
+                }
             }
-            return true
-        }.sorted { $0.date > $1.date }
+            return res
+        }
+    }
+
+    private func monthSpent(forPocketId pid: String) -> Double {
+        let mk = KuraDateHelper.currentMonthKey()
+        return store.state.txs
+            .filter { $0.type == "expense" && $0.pocketId == pid && KuraDateHelper.monthKey(from: $0.date) == mk }
+            .reduce(0) { $0 + $1.amount }
+    }
+
+    // MARK: - Portfolio Helpers (Option C Pure DCA)
+
+    private var filteredPortfolio: [KuraPortfolioItem] {
+        let sorted = store.state.portfolio.sorted { $0.date > $1.date }
+        if portfolioRange == "all" { return sorted }
+        let months = portfolioRange == "3m" ? -3 : -12
+        let cutoffDate = Calendar(identifier: .gregorian).date(byAdding: .month, value: months, to: Date()) ?? Date()
+        let cutoffISO = KuraDateHelper.isoString(from: cutoffDate)
+        return sorted.filter { $0.date >= cutoffISO }
     }
 
     private var totalDCACost: Double {
         filteredPortfolio.reduce(0) { $0 + $1.cost }
     }
 
-    private var totalDCAValue: Double {
-        filteredPortfolio.reduce(0) { $0 + $1.currentValue }
+    private var uniqueAssetsCount: Int {
+        Set(filteredPortfolio.map { $0.symbol.uppercased() }).count
     }
 
-    private var dcaProfit: Double {
-        totalDCAValue - totalDCACost
+    struct CumulativePoint: Identifiable {
+        let id: String
+        let date: Date
+        let cumulative: Double
     }
 
-    private var dcaProfitPct: Double {
-        totalDCACost > 0 ? (dcaProfit / totalDCACost) * 100.0 : 0
-    }
-
-    private var cumulativeDCAPoints: [DCATimelinePoint] {
+    private var cumulativePoints: [CumulativePoint] {
         let asc = filteredPortfolio.sorted { $0.date < $1.date }
-        var running: Double = 0
+        var running = 0.0
         return asc.map { item in
             running += item.cost
-            return DCATimelinePoint(id: item.id, date: KuraDateHelper.date(from: item.date), cumulativeCost: running)
+            return CumulativePoint(id: item.id, date: KuraDateHelper.date(from: item.date), cumulative: running)
         }
     }
 
-    private var assetAllocation: [(symbol: String, total: Double, color: Color)] {
-        let grouped = Dictionary(grouping: filteredPortfolio, by: \.symbol)
-        let sorted = grouped.map { sym, list in
-            (symbol: sym, total: list.reduce(0) { $0 + $1.currentValue })
-        }.sorted { $0.total > $1.total }
+    struct AssetSlice: Identifiable {
+        let id: String
+        let symbol: String
+        let amount: Double
+        let pct: Double
+    }
 
-        return sorted.enumerated().map { idx, item in
-            let hex = KuraPalette.colorSwatches[idx % KuraPalette.colorSwatches.count]
-            return (item.symbol, item.total, Color(hex: hex))
+    private var allocationSlices: [AssetSlice] {
+        var map: [String: Double] = [:]
+        for item in filteredPortfolio {
+            map[item.symbol.uppercased(), default: 0] += item.cost
         }
+        let grand = map.values.reduce(0, +)
+        guard grand > 0 else { return [] }
+        return map.map { sym, amt in
+            AssetSlice(id: sym, symbol: sym, amount: amt, pct: (amt / grand) * 100)
+        }.sorted { $0.amount > $1.amount }
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Picker("", selection: $topTab) {
-                        Text(store.isThai ? "เป้าหมาย & งบ" : "Goals & Budgets").tag(0)
-                        Text(store.isThai ? "พอร์ตลงทุน DCA" : "DCA Portfolio").tag(1)
-                    }
-                    .pickerStyle(.segmented)
+        ZStack(alignment: .top) {
+            KuraAmbientBackdrop()
 
-                    if topTab == 0 {
-                        goalsAndBudgetsTab
-                    } else {
-                        portfolioDCATab
-                    }
-                }
-                .padding(16)
-            }
-            .background(KuraAmbientBackdrop())
-            .navigationTitle(topTab == 0 ? (store.isThai ? "เป้าหมายและงบ" : "Goals & Budgets") : (store.isThai ? "พอร์ตลงทุน DCA" : "DCA Portfolio"))
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        if topTab == 0 {
-                            showAddGoalPocket = true
+            VStack(spacing: 0) {
+                KuraTopHeaderBar(
+                    subtitle: store.isThai ? "เป้าหมาย" : "Goals",
+                    primaryTitle: store.isThai ? "เพิ่ม" : "Add",
+                    primaryIcon: "plus",
+                    onPrimaryAction: {
+                        if mainTab == 0 {
+                            addPocketRole = (goalFilter == "budget") ? "budget" : "goal"
+                            showAddPocket = true
                         } else {
                             showAddPortfolio = true
                         }
-                    } label: {
-                        Image(systemName: "plus")
-                            .fontWeight(.semibold)
                     }
-                    .tint(KuraPalette.accent)
+                )
+
+                KuraSegmentedPill(
+                    selection: $mainTab,
+                    items: [
+                        (0, store.isThai ? "เป้าหมายและงบ" : "Goals & Budgets", "target"),
+                        (1, store.isThai ? "พอร์ตลงทุน" : "Portfolio DCA", "chart.line.uptrend.xyaxis")
+                    ]
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 14) {
+                        if mainTab == 0 {
+                            goalsAndBudgetsSection
+                        } else {
+                            portfolioSection
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 28)
                 }
             }
-            .sheet(isPresented: $showAddGoalPocket) {
-                PocketEditorSheet(defaultRole: filter == "budget" ? "budget" : "goal")
-                    .environmentObject(store)
-            }
-            .sheet(item: $editingPocket) { pk in
-                PocketEditorSheet(editing: pk)
-                    .environmentObject(store)
-            }
-            .sheet(isPresented: $showAddPortfolio) {
-                AddPortfolioSheet()
-                    .environmentObject(store)
-                    .presentationDetents([.medium, .large])
-            }
+        }
+        .sheet(isPresented: $showAddPocket) {
+            PocketEditorSheet(defaultRole: addPocketRole)
+                .environmentObject(store)
+        }
+        .sheet(item: $editingPocket) { pocket in
+            PocketEditorSheet(editing: pocket)
+                .environmentObject(store)
+        }
+        .sheet(isPresented: $showAddPortfolio) {
+            PortfolioEditorSheet()
+                .environmentObject(store)
+        }
+        .sheet(item: $editingPortfolio) { item in
+            PortfolioEditorSheet(editing: item)
+                .environmentObject(store)
         }
     }
 
-    // MARK: - Tab 0: Goals & Budgets
+    // MARK: - Sub-tab 1: Goals & Budgets
 
-    @ViewBuilder
-    private var goalsAndBudgetsTab: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+    private var goalsAndBudgetsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Filter chips
             HStack(spacing: 8) {
-                filterChip(id: "all", label: (store.isThai ? "ทั้งหมด " : "All ") + "(\(goalPockets.count + budgetPockets.count))")
-                filterChip(id: "goal", label: (store.isThai ? "เป้าหมายออม " : "Goals ") + "(\(goalPockets.count))")
-                filterChip(id: "budget", label: (store.isThai ? "งบคงเหลือ " : "Budgets ") + "(\(budgetPockets.count))")
+                filterChip(id: "all", label: store.isThai ? "ทั้งหมด" : "All")
+                filterChip(id: "goal", label: store.isThai ? "เป้าหมายออม" : "Goals")
+                filterChip(id: "budget", label: store.isThai ? "คุมงบ" : "Budgets")
+                Spacer()
             }
-            .padding(.vertical, 2)
-        }
 
-        HStack(spacing: 12) {
-            miniStat(title: store.isThai ? "ออมรวม" : "Saved", value: totalSaved, color: .green)
-            miniStat(title: store.isThai ? "งบคงเหลือ" : "Left", value: totalRemainingBudget, color: .orange)
-        }
-
-        if filter == "all" || filter == "goal" {
-            sectionBlock(
-                title: store.isThai ? "เป้าหมายออมเงิน" : "Savings Goals",
-                pockets: goalPockets,
-                isGoal: true
-            )
-        }
-        if filter == "all" || filter == "budget" {
-            sectionBlock(
-                title: store.isThai ? "งบคุมรายจ่าย" : "Budgets",
-                pockets: budgetPockets,
-                isGoal: false
-            )
-        }
-    }
-
-    // MARK: - Tab 1: Portfolio DCA
-
-    @ViewBuilder
-    private var portfolioDCATab: some View {
-        HStack(spacing: 8) {
-            ForEach(["3M", "1Y", "ALL"], id: \.self) { range in
-                let active = dcaRange == range
-                Button {
-                    withAnimation(.snappy) { dcaRange = range }
-                } label: {
-                    Text(range == "ALL" ? (store.isThai ? "ทั้งหมด" : "All") : range)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(active ? .white : .primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .kuraLiquidCapsule(tint: active ? KuraPalette.accent : nil, interactive: true)
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer()
-        }
-
-        HStack(spacing: 12) {
-            miniStat(title: store.isThai ? "ต้นทุนสะสม" : "Invested", value: totalDCACost, color: .blue)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(store.isThai ? "มูลค่าพอร์ต" : "Current Value")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(KuraDateHelper.formatMoney(totalDCAValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                    .font(.headline.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(dcaProfit >= 0 ? .green : .red)
-                if totalDCACost > 0 {
-                    Text(String(format: "%+.1f%%", dcaProfitPct))
+            // Budget Display Mode Toggle
+            if goalFilter != "goal" && !budgetPockets.isEmpty {
+                HStack(spacing: 8) {
+                    Text(store.isThai ? "แสดงงบแบบ:" : "Budget view:")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(dcaProfit >= 0 ? .green : .red)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        budgetDisplayMode = "spent"
+                    } label: {
+                        Text(store.isThai ? "ดูยอดที่ใช้ไป" : "Spent")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(budgetDisplayMode == "spent" ? .white : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .kuraLiquidCapsule(tint: budgetDisplayMode == "spent" ? store.accentColor : nil, interactive: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        budgetDisplayMode = "remaining"
+                    } label: {
+                        Text(store.isThai ? "ดูยอดคงเหลือจริง" : "Remaining")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(budgetDisplayMode == "remaining" ? .white : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .kuraLiquidCapsule(tint: budgetDisplayMode == "remaining" ? store.accentColor : nil, interactive: true)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .kuraLiquidGlass(cornerRadius: 18, tint: (dcaProfit >= 0 ? Color.green : Color.red).opacity(0.08), interactive: false)
-        }
 
-        if filteredPortfolio.isEmpty {
-            VStack(spacing: 10) {
-                Image(systemName: "chart.line.uptrend.xyaxis")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.secondary)
-                Text(store.isThai ? "ยังไม่มีรายการ DCA กด + มุมขวาบนเพื่อบันทึกไม้ลงทุน" : "No DCA entries yet. Tap + to record an investment.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(28)
-            .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(KuraPalette.card(for: scheme)))
-        } else {
-            // Cumulative Line + Area Chart
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "ยอดลงทุนสะสมตามเวลา" : "Cumulative DCA Growth")
-                    .font(.headline)
-                Chart(cumulativeDCAPoints) { pt in
-                    AreaMark(
-                        x: .value("Date", pt.date),
-                        y: .value("Total", pt.cumulativeCost)
-                    )
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [KuraPalette.accent.opacity(0.35), KuraPalette.accent.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    LineMark(
-                        x: .value("Date", pt.date),
-                        y: .value("Total", pt.cumulativeCost)
-                    )
-                    .foregroundStyle(KuraPalette.accent)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            if filteredGoalBudgetPockets.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "target")
+                        .font(.largeTitle)
+                        .foregroundStyle(store.accentColor.opacity(0.7))
+                    Text(store.isThai ? "ยังไม่มีกระเป๋าเป้าหมายหรือคุมงบ" : "No goal or budget pockets yet")
+                        .font(.subheadline.weight(.semibold))
+                    Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือวงเงินคุมงบ" : "Tap + Add to create a savings goal or budget limit")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .frame(height: 185)
-            }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(KuraPalette.card(for: scheme)))
-
-            // Asset Allocation Donut
-            if !assetAllocation.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(store.isThai ? "สัดส่วนสินทรัพย์" : "Asset Allocation")
-                        .font(.headline)
-                    Chart(assetAllocation, id: \.symbol) { item in
-                        SectorMark(
-                            angle: .value("Value", item.total),
-                            innerRadius: .ratio(0.58),
-                            angularInset: 2
-                        )
-                        .foregroundStyle(item.color)
-                        .cornerRadius(6)
-                    }
-                    .frame(height: 175)
-
-                    ForEach(assetAllocation, id: \.symbol) { item in
-                        let pct = totalDCAValue > 0 ? Int((item.total / totalDCAValue) * 100) : 0
-                        HStack {
-                            Circle().fill(item.color).frame(width: 10, height: 10)
-                            Text(item.symbol).font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text("\(pct)%").font(.caption).foregroundStyle(.secondary)
-                            Text(KuraDateHelper.formatMoney(item.total, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.subheadline.weight(.semibold))
-                                .monospacedDigit()
-                        }
-                    }
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(KuraPalette.card(for: scheme)))
-            }
-
-            // DCA Entries List
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "ประวัติไม้ลงทุน" : "DCA Entries")
-                    .font(.headline)
-                ForEach(filteredPortfolio) { item in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.symbol)
-                                .font(.subheadline.weight(.bold))
-                            Text(item.date + (item.name != item.symbol ? " · \(item.name)" : ""))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.subheadline.weight(.bold))
-                                .monospacedDigit()
-                            if abs(item.currentValue - item.cost) > 0.01 {
-                                Text((store.isThai ? "มูลค่า " : "Now ") + KuraDateHelper.formatMoney(item.currentValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(.caption2)
-                                    .foregroundStyle(item.currentValue >= item.cost ? .green : .red)
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(KuraPalette.card(for: scheme)))
-                    .contextMenu {
-                        Button(role: .destructive) {
-                            store.deletePortfolioItem(id: item.id)
-                        } label: {
-                            Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
-                        }
-                    }
+                .frame(maxWidth: .infinity)
+                .padding(28)
+                .kuraCardGlass(cornerRadius: 22)
+            } else {
+                ForEach(filteredGoalBudgetPockets) { pocket in
+                    goalOrBudgetCard(pocket)
                 }
             }
         }
     }
-
-    // MARK: - Helpers
 
     private func filterChip(id: String, label: String) -> some View {
-        let active = filter == id
+        let active = goalFilter == id
         return Button {
-            withAnimation(.snappy) { filter = id }
+            withAnimation(.easeInOut(duration: 0.18)) { goalFilter = id }
         } label: {
             Text(label)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(active ? .white : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .kuraLiquidCapsule(tint: active ? KuraPalette.accent : nil, interactive: true)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
         }
         .buttonStyle(.plain)
     }
 
-    private func miniStat(title: String, value: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-            Text(KuraDateHelper.formatMoney(value, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                .font(.headline.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(color)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .kuraLiquidGlass(cornerRadius: 18, tint: color.opacity(0.08), interactive: false)
-    }
+    private func goalOrBudgetCard(_ pocket: KuraPocket) -> some View {
+        let pColor = Color(hex: pocket.color)
+        let isGoal = (pocket.goalTarget ?? 0) > 0 || pocket.role == "goal"
+        let target = isGoal ? (pocket.goalTarget ?? 0) : (pocket.budgetLimit ?? 0)
+        let spentThisMonth = monthSpent(forPocketId: pocket.id)
 
-    @ViewBuilder
-    private func sectionBlock(title: String, pockets: [KuraPocket], isGoal: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
-            if pockets.isEmpty {
-                Text(store.isThai ? "กด + มุมขวาบนเพื่อเพิ่ม หรือซิงก์จาก Google Sheet" : "Tap + to add or pull from Google Sheet")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(KuraPalette.card(for: scheme)))
+        let displayPrimary: Double = isGoal
+            ? pocket.balance
+            : (budgetDisplayMode == "spent" ? spentThisMonth : pocket.balance)
+
+        let ratio: Double = {
+            guard target > 0 else { return 0 }
+            if isGoal {
+                return min(1.0, max(0.0, pocket.balance / target))
+            } else if budgetDisplayMode == "spent" {
+                return min(1.0, max(0.0, spentThisMonth / target))
             } else {
-                ForEach(pockets) { pk in
-                    let target = max(1, isGoal ? (pk.goalTarget ?? 1) : (pk.budgetLimit ?? 1))
-                    let ratio = min(1.0, max(0.0, pk.balance / target))
-                    Button {
-                        editingPocket = pk
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(pk.name)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                Text(KuraDateHelper.formatMoney(pk.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(.subheadline.weight(.bold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.primary)
-                            }
-                            ProgressView(value: ratio)
-                                .tint(Color(hex: pk.color))
-                            HStack {
-                                Text((isGoal ? (store.isThai ? "เป้าหมาย " : "Target ") : (store.isThai ? "งบ " : "Limit ")) + KuraDateHelper.formatMoney(target, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(Int(ratio * 100))%")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                return min(1.0, max(0.0, pocket.balance / target))
+            }
+        }()
+
+        let isGoalReached = isGoal && target > 0 && pocket.balance >= target
+        let isOverBudget = !isGoal && target > 0 && spentThisMonth > target
+
+        return Button {
+            editingPocket = pocket
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(pColor)
+                        .frame(width: 36, height: 36)
+                        .background(pColor.opacity(0.18), in: Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(pocket.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isGoalReached {
+                                Text(store.isThai ? "ถึงเป้าแล้ว!" : "Reached!")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.green, in: Capsule())
+                            } else if isOverBudget {
+                                Text(store.isThai ? "เกินงบ" : "Over")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.red, in: Capsule())
                             }
                         }
-                        .padding(16)
-                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(KuraPalette.card(for: scheme)))
+                        Text(isGoal
+                             ? (store.isThai ? "เป้าหมายออม" : "Savings Goal")
+                             : (budgetDisplayMode == "spent"
+                                ? (store.isThai ? "คุมงบ · ใช้ไปแล้วเดือนนี้" : "Budget · Spent this month")
+                                : (store.isThai ? "คุมงบ · คงเหลือจริง" : "Budget · Remaining")))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text(KuraDateHelper.formatMoney(displayPrimary, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(isOverBudget ? .red : .primary)
+                    Text("/ " + KuraDateHelper.formatMoney(target, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int(ratio * 100))%")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(isGoalReached ? .green : (isOverBudget ? .red : pColor))
+                }
+
+                ProgressView(value: ratio)
+                    .tint(isGoalReached ? .green : (isOverBudget ? .red : pColor))
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .kuraCardGlass(cornerRadius: 20, tint: pColor.opacity(0.06), borderColor: pColor.opacity(0.35))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Sub-tab 2: Portfolio DCA (Option C)
+
+    private var portfolioSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            // Range selector 3M / 1Y / All
+            HStack(spacing: 8) {
+                ForEach([("3m", "3M"), ("1y", "1Y"), ("all", "All")], id: \.0) { code, label in
+                    let active = portfolioRange == code
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { portfolioRange = code }
+                    } label: {
+                        Text(label)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(active ? .white : .primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
                     }
                     .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+
+            // Pure DCA KPI Card
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.isThai ? "ยอดลงทุนสะสม (DCA)" : "Total Invested (DCA)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(KuraDateHelper.formatMoney(totalDCACost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(.title2.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(store.accentColor)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(store.isThai ? "\(filteredPortfolio.count) ไม้" : "\(filteredPortfolio.count) buys")
+                        .font(.caption.weight(.bold))
+                    Text(store.isThai ? "\(uniqueAssetsCount) สินทรัพย์" : "\(uniqueAssetsCount) assets")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+            .kuraCardGlass(cornerRadius: 22, tint: store.accentColor.opacity(0.08))
+
+            // Cumulative DCA Chart
+            if cumulativePoints.count >= 2 {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(store.isThai ? "ยอดสะสมตามเวลา" : "Cumulative DCA")
+                        .font(.subheadline.weight(.bold))
+                    Chart(cumulativePoints) { pt in
+                        AreaMark(
+                            x: .value("Date", pt.date),
+                            y: .value("Total", pt.cumulative)
+                        )
+                        .foregroundStyle(store.accentColor.opacity(0.22))
+                        LineMark(
+                            x: .value("Date", pt.date),
+                            y: .value("Total", pt.cumulative)
+                        )
+                        .foregroundStyle(store.accentColor)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                    }
+                    .frame(height: 160)
+                }
+                .padding(16)
+                .kuraCardGlass(cornerRadius: 22)
+            }
+
+            // Asset Allocation Donut
+            if !allocationSlices.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(store.isThai ? "สัดส่วนสินทรัพย์" : "Asset Allocation")
+                        .font(.subheadline.weight(.bold))
+                    HStack(spacing: 14) {
+                        Chart(allocationSlices) { slice in
+                            SectorMark(
+                                angle: .value("Cost", slice.amount),
+                                innerRadius: .ratio(0.58),
+                                angularInset: 2
+                            )
+                            .cornerRadius(5)
+                            .foregroundStyle(by: .value("Symbol", slice.symbol))
+                        }
+                        .chartLegend(.hidden)
+                        .frame(width: 120, height: 120)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(allocationSlices.prefix(6)) { slice in
+                                HStack {
+                                    Text(slice.symbol)
+                                        .font(.caption.weight(.bold))
+                                    Spacer()
+                                    Text(String(format: "%.1f%%", slice.pct))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+                .kuraCardGlass(cornerRadius: 22)
+            }
+
+            // DCA Records List with click-anywhere edit + inline pencil/trash
+            VStack(alignment: .leading, spacing: 8) {
+                Text(store.isThai ? "ประวัติการลงทุน" : "DCA Records")
+                    .font(.headline)
+
+                if filteredPortfolio.isEmpty {
+                    Text(store.isThai ? "ยังไม่มีรายการลงทุน กด + เพิ่ม เพื่อเริ่มบันทึก" : "No DCA records yet")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(24)
+                        .kuraCardGlass(cornerRadius: 20)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filteredPortfolio.enumerated()), id: \.element.id) { idx, item in
+                            HStack(spacing: 10) {
+                                Button {
+                                    editingPortfolio = item
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Text(item.symbol)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(store.accentColor)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 6)
+                                            .background(store.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.name)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((item.note?.isEmpty == false) ? " · \(item.note!)" : ""))
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Text(KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                            .font(.subheadline.weight(.bold))
+                                            .monospacedDigit()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    editingPortfolio = item
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 26, height: 26)
+                                }
+                                .buttonStyle(.plain)
+
+                                Button(role: .destructive) {
+                                    store.deletePortfolioItem(id: item.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption)
+                                        .foregroundStyle(.red.opacity(0.8))
+                                        .frame(width: 26, height: 26)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+
+                            if idx < filteredPortfolio.count - 1 {
+                                Divider().padding(.leading, 56)
+                            }
+                        }
+                    }
+                    .kuraCardGlass(cornerRadius: 20)
                 }
             }
         }
     }
 }
 
-private struct AddPortfolioSheet: View {
+struct PortfolioEditorSheet: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.dismiss) private var dismiss
+
+    var editing: KuraPortfolioItem? = nil
 
     @State private var symbol: String = ""
     @State private var name: String = ""
     @State private var costText: String = ""
-    @State private var currentValueText: String = ""
     @State private var date: Date = Date()
     @State private var note: String = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(store.isThai ? "สินทรัพย์ / กองทุน" : "Asset") {
-                    TextField(store.isThai ? "ชื่อย่อ (เช่น VOO, BTC, K-USXNDQ)" : "Symbol (e.g. VOO, BTC)", text: $symbol)
-                        .textInputAutocapitalization(.characters)
-                    TextField(store.isThai ? "ชื่อเต็ม (ไม่บังคับ)" : "Full name (optional)", text: $name)
-                }
-                Section(store.isThai ? "จำนวนเงินลงทุน" : "Amount") {
-                    TextField(store.isThai ? "ต้นทุนที่ซื้อ" : "Cost invested", text: $costText)
-                        .keyboardType(.decimalPad)
-                    TextField(store.isThai ? "มูลค่าปัจจุบัน (ว่างไว้ = เท่าต้นทุน)" : "Current value (optional)", text: $currentValueText)
-                        .keyboardType(.decimalPad)
-                    DatePicker(store.isThai ? "วันที่ซื้อ" : "Date", selection: $date, displayedComponents: .date)
-                    TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+                TextField(store.isThai ? "สัญลักษณ์ (เช่น VOO, BTC, ทองคำ)" : "Symbol (e.g. VOO, BTC)", text: $symbol)
+                TextField(store.isThai ? "ชื่อสินทรัพย์ (ถ้ามี)" : "Asset name (optional)", text: $name)
+                TextField(store.isThai ? "ยอดเงินที่ลงทุน" : "Invested amount", text: $costText)
+                    .keyboardType(.decimalPad)
+                DatePicker(store.isThai ? "วันที่ลงทุน" : "Date", selection: $date, displayedComponents: .date)
+                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+
+                if let editing {
+                    Section {
+                        Button(role: .destructive) {
+                            store.deletePortfolioItem(id: editing.id)
+                            dismiss()
+                        } label: {
+                            Label(store.isThai ? "ลบรายการนี้" : "Delete Record", systemImage: "trash")
+                        }
+                    }
                 }
             }
-            .navigationTitle(store.isThai ? "บันทึกไม้ลงทุน DCA" : "New DCA Entry")
+            .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มรายการลงทุน DCA" : "Add DCA Entry") : (store.isThai ? "แก้ไขรายการลงทุน" : "Edit DCA Entry"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -442,13 +570,27 @@ private struct AddPortfolioSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isThai ? "บันทึก" : "Save") {
-                        let cost = Double(costText.replacingOccurrences(of: ",", with: "")) ?? 0
-                        let cur = Double(currentValueText.replacingOccurrences(of: ",", with: ""))
-                        store.addPortfolioItem(symbol: symbol, name: name, date: date, cost: cost, currentValue: cur, note: note)
-                        dismiss()
+                        let c = Double(costText.replacingOccurrences(of: ",", with: "")) ?? 0
+                        if c > 0 {
+                            if let editing {
+                                store.updatePortfolioItem(id: editing.id, symbol: symbol, name: name, date: date, cost: c, currentValue: c, note: note)
+                            } else {
+                                store.addPortfolioItem(symbol: symbol, name: name, date: date, cost: c, currentValue: c, note: note)
+                            }
+                            dismiss()
+                        }
                     }
                     .fontWeight(.semibold)
                     .disabled(symbol.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (Double(costText.replacingOccurrences(of: ",", with: "")) ?? 0) <= 0)
+                }
+            }
+            .onAppear {
+                if let editing {
+                    symbol = editing.symbol
+                    name = editing.name
+                    costText = String(format: "%.2f", editing.cost)
+                    date = KuraDateHelper.date(from: editing.date)
+                    note = editing.note ?? ""
                 }
             }
         }

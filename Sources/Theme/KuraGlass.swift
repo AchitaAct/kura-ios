@@ -6,11 +6,11 @@ enum KuraPalette {
     static let toriiRed = Color(hex: "#E1432A")
     static let lanternGold = Color(hex: "#F59E0B")
     static let moonGold = Color(hex: "#FBBF24")
-    static let darkCanvas = Color(hex: "#0A0807")
-    static let darkCard = Color(hex: "#161210")
-    static let darkCardElevated = Color(hex: "#201A17")
-    static let lightCanvas = Color(hex: "#EDE9E1")
-    static let lightCard = Color(hex: "#FAF7F2")
+    static let darkCanvas = Color(hex: "#111214")
+    static let darkCard = Color(hex: "#1C1D20")
+    static let darkCardElevated = Color(hex: "#25272B")
+    static let lightCanvas = Color(hex: "#F6F3EC")
+    static let lightCard = Color(hex: "#FFFFFF")
 
     static let orangeGradient = LinearGradient(
         colors: [Color(hex: "#F97316"), Color(hex: "#EA580C")],
@@ -56,7 +56,7 @@ enum KuraPalette {
     }
 
     static func hairline(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
     }
 }
 
@@ -185,62 +185,13 @@ struct KuraToriiMoonEmblem: View {
     }
 }
 
-/// Deep Japanese washi diamond lattice (Hishi-mon) + dynamic Aurora lantern glow so Liquid Glass refracts rich depth.
+/// Clean Washi & Cedar Minimal background canvas (Light #F6F3EC, Dark #111214).
 struct KuraAmbientBackdrop: View {
-    @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack {
-            KuraPalette.canvas(for: scheme)
-
-            Canvas { ctx, size in
-                let step: CGFloat = 34
-                var path = Path()
-                let cols = Int(ceil(size.width / step)) + 2
-                let rows = Int(ceil(size.height / step)) + 2
-                for r in -1...rows {
-                    for c in -1...cols {
-                        let cx = CGFloat(c) * step
-                        let cy = CGFloat(r) * step
-                        let half = step * 0.5
-                        path.move(to: CGPoint(x: cx, y: cy - half))
-                        path.addLine(to: CGPoint(x: cx + half, y: cy))
-                        path.addLine(to: CGPoint(x: cx, y: cy + half))
-                        path.addLine(to: CGPoint(x: cx - half, y: cy))
-                        path.closeSubpath()
-                    }
-                }
-                let lineColor = scheme == .dark
-                    ? KuraPalette.lanternGold.opacity(0.06)
-                    : store.accentColor.opacity(0.045)
-                ctx.stroke(path, with: .color(lineColor), lineWidth: 0.75)
-            }
-
-            if store.auroraGlowEnabled {
-                RadialGradient(
-                    colors: [
-                        store.accentColor.opacity(scheme == .dark ? 0.24 : 0.14),
-                        KuraPalette.lanternGold.opacity(scheme == .dark ? 0.09 : 0.05),
-                        Color.clear
-                    ],
-                    center: UnitPoint(x: 0.85, y: 0.06),
-                    startRadius: 12,
-                    endRadius: 360
-                )
-
-                RadialGradient(
-                    colors: [
-                        KuraPalette.toriiRed.opacity(scheme == .dark ? 0.14 : 0.07),
-                        Color.clear
-                    ],
-                    center: UnitPoint(x: 0.12, y: 0.42),
-                    startRadius: 10,
-                    endRadius: 300
-                )
-            }
-        }
-        .ignoresSafeArea()
+        KuraPalette.canvas(for: scheme)
+            .ignoresSafeArea()
     }
 }
 
@@ -283,22 +234,21 @@ struct KuraTopHeaderBar: View {
 
     private var headerRow: some View {
         HStack(spacing: 7) {
-            // Left Brand Pill in real Liquid Glass
-            HStack(spacing: 7) {
-                KuraToriiMark(size: 18, color: KuraPalette.toriiRed)
+            // Clean Brand Mark (no background pill) + Page Title
+            HStack(spacing: 8) {
+                if subtitle == nil {
+                    KuraToriiMark(size: 23, color: KuraPalette.toriiRed)
+                }
                 Text(subtitle ?? "Kura")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .font(.system(size: subtitle == nil ? 22 : 20, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                if subtitle == nil {
+                if subtitle == nil && store.hasCloudSync {
                     Circle()
-                        .fill(store.hasCloudSync ? (store.isSyncing ? Color.orange : Color(hex: "#10B981")) : Color.secondary.opacity(0.5))
+                        .fill(store.isSyncing ? Color.orange : Color(hex: "#10B981"))
                         .frame(width: 7, height: 7)
                 }
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 9)
-            .kuraLiquidCapsule(interactive: false)
 
             Spacer(minLength: 4)
 
@@ -346,7 +296,7 @@ struct KuraTopHeaderBar: View {
             } label: {
                 Image(systemName: store.state.privacy ? "eye.slash" : "eye")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(store.state.privacy ? store.accentColor : .primary)
+                    .foregroundStyle(store.state.privacy ? store.accentColor : Color.primary)
                     .frame(width: 36, height: 36)
                     .kuraLiquidCircle(interactive: true)
             }
@@ -375,55 +325,24 @@ struct KuraTopHeaderBar: View {
     }
 }
 
-/// Real Liquid Glass Segmented Pill matching Kura Web v4 pill layout.
+/// Authentic Apple iOS 26 Native Segmented Control (refractive Liquid Glass sliding pill lens).
 struct KuraSegmentedPill<SelectionValue: Hashable>: View {
-    @EnvironmentObject private var store: KuraStore
-    @Environment(\.colorScheme) private var scheme
     @Binding var selection: SelectionValue
     let items: [(value: SelectionValue, label: String, icon: String?)]
 
     var body: some View {
-        HStack(spacing: 3) {
+        Picker("", selection: $selection) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                let isSelected = selection == item.value
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                        selection = item.value
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        if let icon = item.icon {
-                            Image(systemName: icon)
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        Text(item.label)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(isSelected ? .white : .secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(KuraPalette.accentGradient(store.accentColor))
-                                .shadow(color: store.accentColor.opacity(0.32), radius: 6, y: 2)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
+                Text(item.label).tag(item.value)
             }
         }
-        .padding(3)
-        .kuraLiquidCapsule(interactive: false)
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 }
 
-/// Adaptive Liquid Glass card modifier that honors the user's Glass Opacity setting ("clear" / "balanced" / "solid").
+/// Clean Washi & Cedar Minimal Card Surface (crisp white in Light, calm charcoal in Dark).
 struct KuraAdaptiveGlassModifier: ViewModifier {
-    @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
     var cornerRadius: CGFloat
@@ -433,35 +352,19 @@ struct KuraAdaptiveGlassModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        switch store.glassOpacityLevel {
-        case "solid":
-            content
-                .background(
-                    shape.fill(scheme == .dark ? Color(hex: "#161210").opacity(0.95) : Color(hex: "#FAF7F2").opacity(0.96))
-                )
-                .overlay(
-                    shape.strokeBorder(borderColor ?? KuraPalette.hairline(for: scheme), lineWidth: 1)
-                )
-        case "balanced":
-            content
-                .background(
-                    shape.fill(scheme == .dark ? Color(hex: "#14100E").opacity(0.46) : Color.white.opacity(0.42))
-                )
-                .kuraLiquidGlass(cornerRadius: cornerRadius, tint: tint, interactive: interactive)
-                .overlay {
-                    if let borderColor {
-                        shape.strokeBorder(borderColor, lineWidth: 1)
-                    }
-                }
-        default: // "clear" — pure Apple iOS 26 Liquid Glass
-            content
-                .kuraLiquidGlass(cornerRadius: cornerRadius, tint: tint, interactive: interactive)
-                .overlay {
-                    if let borderColor {
-                        shape.strokeBorder(borderColor, lineWidth: 1)
-                    }
-                }
-        }
+        content
+            .background(
+                shape.fill(KuraPalette.card(for: scheme))
+            )
+            .overlay(
+                shape.strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 0.85)
+            )
+            .shadow(
+                color: scheme == .dark ? Color.clear : Color.black.opacity(0.035),
+                radius: 8,
+                x: 0,
+                y: 2
+            )
     }
 }
 

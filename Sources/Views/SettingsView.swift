@@ -5,54 +5,196 @@ struct SettingsView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
-    enum SubPage: Hashable {
-        case main
+    var popToRootTrigger: Int = 0
+
+    enum Route: Hashable {
         case account
         case appearance
         case locale
+        case notifications
         case privacyBackup
     }
 
-    @State private var currentPage: SubPage = .main
+    @State private var navPath = NavigationPath()
     @State private var showPresetsSheet: Bool = false
     @State private var showGuideSheet: Bool = false
     @State private var showImportJSONSheet: Bool = false
+    @State private var showAccountSignInSheet: Bool = false
+    @State private var signInProvider: String = "google"
+
     @State private var importText: String = ""
     @State private var importFeedback: String = ""
     @State private var copiedFeedback: String = ""
+    @State private var pendingRestoreMeta: KuraLocalBackupMeta? = nil
 
     var body: some View {
-        ZStack(alignment: .top) {
-            KuraAmbientBackdrop()
+        NavigationStack(path: $navPath) {
+            List {
+                // Account & Sync Status Banner
+                Section {
+                    NavigationLink(value: Route.account) {
+                        HStack(spacing: 12) {
+                            Image(systemName: store.accountProfile.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                                .font(.title2)
+                                .foregroundStyle(store.accountProfile.isSignedIn ? store.accentColor : Color.secondary)
+                                .frame(width: 38, height: 38)
+                                .background(store.accentColor.opacity(0.12), in: Circle())
 
-            VStack(spacing: 0) {
-                if currentPage == .main {
-                    KuraTopHeaderBar(subtitle: store.isThai ? "ตั้งค่า" : "Settings")
-                } else {
-                    subPageHeader
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.accountProfile.isSignedIn
+                                     ? store.accountProfile.displayName
+                                     : (store.isThai ? "บัญชีในเครื่อง (ยังไม่ได้เข้าสู่ระบบ)" : "Local Profile (Not Signed In)"))
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.primary)
+                                Text(accountStatusSubtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
                 }
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        switch currentPage {
-                        case .main: mainSettingsPage
-                        case .account: accountSubPage
-                        case .appearance: appearanceSubPage
-                        case .locale: localeSubPage
-                        case .privacyBackup: privacyBackupSubPage
+                // Core Settings Menus (Clean Native NavigationStack + Left-Edge Swipe Back)
+                Section {
+                    NavigationLink(value: Route.account) {
+                        settingsRowLabel(
+                            icon: "person.badge.key.fill",
+                            color: .blue,
+                            title: store.isThai ? "บัญชีและการเชื่อมต่อ" : "Account & Sync",
+                            subtitle: store.isThai ? "บัญชีผู้ใช้, Google Sheet, โหมดอ่านอย่างเดียว" : "Account, Google Sheet, Read-Only Mode"
+                        )
+                    }
+                    NavigationLink(value: Route.appearance) {
+                        settingsRowLabel(
+                            icon: "paintpalette.fill",
+                            color: store.accentColor,
+                            title: store.isThai ? "การแสดงผลและธีม" : "Appearance & Theme",
+                            subtitle: store.isThai ? "โหมดสี, ฟอนต์ไม่มีหัว 2 แบบ, สีหลัก" : "Theme, 2 sans fonts, accent color"
+                        )
+                    }
+                    NavigationLink(value: Route.locale) {
+                        settingsRowLabel(
+                            icon: "globe",
+                            color: .green,
+                            title: store.isThai ? "ภาษา วันที่ และเวลา" : "Language, Date & Time",
+                            subtitle: store.isThai ? "ไทย/EN, พ.ศ./ค.ศ., 24 ชม., ทศนิยม" : "TH/EN, Buddhist Era, 24h, decimals"
+                        )
+                    }
+                    NavigationLink(value: Route.notifications) {
+                        settingsRowLabel(
+                            icon: "bell.badge.fill",
+                            color: .red,
+                            title: store.isThai ? "การแจ้งเตือน" : "Notifications",
+                            subtitle: store.billNotificationsEnabled
+                                ? (store.isThai ? "เปิดแจ้งเตือนบิลรายเดือนแล้ว" : "Bill reminders active")
+                                : (store.isThai ? "ปิดอยู่" : "Off")
+                        )
+                    }
+                    NavigationLink(value: Route.privacyBackup) {
+                        settingsRowLabel(
+                            icon: "shield.lefthalf.filled",
+                            color: .indigo,
+                            title: store.isThai ? "ความเป็นส่วนตัว & สำรองข้อมูล" : "Privacy & Backup",
+                            subtitle: store.isThai ? "ประวัติสำรอง \(store.localBackups.count) ชุด, Export/Import" : "\(store.localBackups.count) snapshots, Export/Import"
+                        )
+                    }
+                }
+
+                // Tools & Guide
+                Section {
+                    Button {
+                        showPresetsSheet = true
+                    } label: {
+                        HStack {
+                            settingsRowLabel(
+                                icon: "bolt.fill",
+                                color: .orange,
+                                title: store.isThai ? "จัดการปุ่มลัดด่วน" : "Quick Presets",
+                                subtitle: store.isThai ? "\(store.state.presets.count) ปุ่มลัด" : "\(store.state.presets.count) presets"
+                            )
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
+                    .buttonStyle(.plain)
+
+                    Button {
+                        showGuideSheet = true
+                    } label: {
+                        HStack {
+                            settingsRowLabel(
+                                icon: "questionmark.circle.fill",
+                                color: .teal,
+                                title: store.isThai ? "คู่มือการใช้งาน" : "User Guide",
+                                subtitle: store.isThai ? "วิธีใช้งานและเคล็ดลับต่างๆ" : "Tips & sync guide"
+                            )
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Version Info Footer
+                Section {
+                    HStack(spacing: 12) {
+                        KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Kura Native iOS v0.7.0 (Build 11)")
+                                .font(.subheadline.weight(.bold))
+                            Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            if let newVer = store.availableAppUpdateVersion {
+                                Text(store.isThai ? "มีอัปเดตใหม่ v\(newVer) ใน SideStore" : "Update v\(newVer) available in SideStore")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(store.accentColor)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
+            .navigationTitle(store.isThai ? "ตั้งค่า" : "Settings")
+            .navigationBarTitleDisplayMode(.large)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .account: accountSubPage
+                case .appearance: appearanceSubPage
+                case .locale: localeSubPage
+                case .notifications: notificationsSubPage
+                case .privacyBackup: privacyBackupSubPage
                 }
             }
         }
+        .onChange(of: popToRootTrigger) { _, _ in
+            if !navPath.isEmpty {
+                navPath = NavigationPath()
+            }
+        }
         .sheet(isPresented: $showPresetsSheet) {
-            QuickPresetManagerSheet().environmentObject(store)
+            QuickPresetManagerSheet()
+                .environmentObject(store)
+                .presentationDetents([.large])
         }
         .sheet(isPresented: $showGuideSheet) {
-            KuraGuideSheet().environmentObject(store)
+            KuraGuideSheet()
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showAccountSignInSheet) {
+            AccountSignInSheet(provider: signInProvider)
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showImportJSONSheet) {
             NavigationStack {
@@ -79,6 +221,7 @@ struct SettingsView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(store.isThai ? "นำเข้า" : "Import") {
+                            store.createLocalBackupSnapshot(reason: store.isThai ? "ก่อนนำเข้า JSON" : "Pre-JSON Import")
                             let res = store.importJSONString(importText)
                             importFeedback = res.message
                             if res.ok {
@@ -92,317 +235,233 @@ struct SettingsView: View {
                     }
                 }
             }
+            .presentationDetents([.large])
+        }
+        .alert(
+            store.isThai ? "ยืนยันกู้คืนข้อมูลสำรอง?" : "Restore Backup Snapshot?",
+            isPresented: Binding(get: { pendingRestoreMeta != nil }, set: { if !$0 { pendingRestoreMeta = nil } })
+        ) {
+            Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingRestoreMeta = nil }
+            Button(store.isThai ? "กู้คืนตอนนี้" : "Restore Now", role: .destructive) {
+                if let meta = pendingRestoreMeta {
+                    _ = store.restoreLocalBackup(meta)
+                }
+                pendingRestoreMeta = nil
+            }
+        } message: {
+            if let meta = pendingRestoreMeta {
+                Text(store.isThai
+                     ? "ข้อมูลปัจจุบันจะถูกสำรองเก็บไว้ก่อน และระบบจะกู้คืนจุดสำรอง \(meta.pocketsCount) กระเป๋า, \(meta.txsCount) รายการ"
+                     : "Current state will be backed up first before restoring \(meta.pocketsCount) pockets, \(meta.txsCount) txs.")
+            }
         }
     }
 
-    private var subPageHeader: some View {
-        HStack(spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { currentPage = .main }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.caption.weight(.bold))
-                    Text(store.isThai ? "กลับ" : "Back")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .kuraLiquidCapsule(interactive: true)
+    private var accountStatusSubtitle: String {
+        if store.hasCloudSync {
+            if store.readOnlySheetSync {
+                return store.isThai ? "Google Sheet · โหมดอ่านอย่างเดียว (ปลอดภัย)" : "Google Sheet · Safe Read-Only Mode"
             }
-            .buttonStyle(.plain)
-
-            Text(subPageTitle)
-                .font(.headline)
-                .lineLimit(1)
-
-            Spacer()
+            return store.isThai ? "เชื่อมต่อ Google Sheet แล้ว" : "Connected to Google Sheet"
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        return store.isThai ? "โหมดใช้งานในเครื่อง (Offline)" : "Local Offline Mode"
     }
 
-    private var subPageTitle: String {
-        switch currentPage {
-        case .account: return store.isThai ? "บัญชีและการเชื่อมต่อ" : "Account & Sync"
-        case .appearance: return store.isThai ? "ตกแต่งและกระจกใส" : "Appearance & Glass"
-        case .locale: return store.isThai ? "ภาษา วันที่ เวลา และตัวเลข" : "Language, Date & Numbers"
-        case .privacyBackup: return store.isThai ? "ความเป็นส่วนตัว & สำรองข้อมูล" : "Privacy & Backup"
-        case .main: return store.isThai ? "ตั้งค่า" : "Settings"
+    private func settingsRowLabel(icon: String, color: Color, title: String, subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
+        .padding(.vertical, 2)
     }
 
-    // MARK: - Main Settings Page (Exact Kura Web v4 Structure)
-
-    private var mainSettingsPage: some View {
-        VStack(spacing: 14) {
-            // Sync Status Card
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(store.hasCloudSync ? Color.green : Color.secondary)
-                        .frame(width: 10, height: 10)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.hasCloudSync
-                             ? (store.isThai ? "เชื่อมต่อ Google Sheet แล้ว" : "Connected to Google Sheet")
-                             : (store.isThai ? "โหมดใช้งานในเครื่อง (Offline)" : "Local Offline Mode"))
-                            .font(.subheadline.weight(.bold))
-                        if !store.lastSyncMessage.isEmpty {
-                            Text(store.lastSyncMessage)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                    Spacer()
-                }
-
-                HStack(spacing: 8) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { currentPage = .account }
-                    } label: {
-                        Text(store.isThai ? "ตั้งค่าเชื่อมต่อ" : "Configure")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .kuraLiquidCapsule(interactive: true)
-                    }
-                    .buttonStyle(.plain)
-
-                    if store.hasCloudSync {
-                        Button {
-                            Task { await store.pullFromGoogleSheet() }
-                        } label: {
-                            HStack(spacing: 5) {
-                                if store.isSyncing {
-                                    ProgressView().scaleEffect(0.75)
-                                } else {
-                                    Image(systemName: "arrow.triangle.2.circlepath")
-                                }
-                                Text(store.isThai ? "ซิงก์ตอนนี้" : "Sync Now")
-                            }
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .kuraLiquidCapsule(tint: store.accentColor, interactive: true)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(15)
-            .kuraCardGlass(cornerRadius: 22)
-
-            // Quick Theme & Font Size Toggles
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(store.isThai ? "ธีมสี" : "Theme")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 4) {
-                        quickTogglePill(active: store.appearanceMode == "light", title: store.isThai ? "สว่าง" : "Light") {
-                            store.appearanceMode = "light"
-                        }
-                        quickTogglePill(active: store.appearanceMode != "light", title: store.isThai ? "มืด" : "Dark") {
-                            store.appearanceMode = "dark"
-                        }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .kuraCardGlass(cornerRadius: 18)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(store.isThai ? "ขนาดตัวอักษร" : "Font Size")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 4) {
-                        quickTogglePill(active: !store.fontScaleLarge, title: store.isThai ? "ปกติ" : "Normal") {
-                            store.fontScaleLarge = false
-                        }
-                        quickTogglePill(active: store.fontScaleLarge, title: store.isThai ? "ใหญ่" : "Large") {
-                            store.fontScaleLarge = true
-                        }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .kuraCardGlass(cornerRadius: 18)
-            }
-
-            // 4 Sub-Page Menu Rows (Exact Kura Web v4)
-            VStack(spacing: 0) {
-                settingsNavRow(
-                    icon: "icloud.fill",
-                    color: .blue,
-                    title: store.isThai ? "บัญชีและการเชื่อมต่อ" : "Account & Cloud Sync",
-                    subtitle: store.isThai ? "GAS URL, PIN, ดึงและส่งข้อมูล Sheet" : "GAS URL, PIN, Pull & Push"
-                ) { currentPage = .account }
-                Divider().padding(.leading, 54)
-                settingsNavRow(
-                    icon: "sparkles",
-                    color: store.accentColor,
-                    title: store.isThai ? "ตกแต่งและกระจกใส" : "Appearance & Liquid Glass",
-                    subtitle: store.isThai ? "ระดับความใสกระจก, สีหลัก, แสง Aurora" : "Glass level, accent color, Aurora glow"
-                ) { currentPage = .appearance }
-                Divider().padding(.leading, 54)
-                settingsNavRow(
-                    icon: "globe",
-                    color: .green,
-                    title: store.isThai ? "ภาษา วันที่ เวลา และตัวเลข" : "Language, Date & Numbers",
-                    subtitle: store.isThai ? "ไทย/EN, พ.ศ./ค.ศ., 24 ชม., ซ่อนทศนิยม" : "TH/EN, Buddhist Era, 24h, decimals"
-                ) { currentPage = .locale }
-                Divider().padding(.leading, 54)
-                settingsNavRow(
-                    icon: "shield.lefthalf.filled",
-                    color: .indigo,
-                    title: store.isThai ? "ความเป็นส่วนตัว & สำรองข้อมูล" : "Privacy & Backup",
-                    subtitle: store.isThai ? "ซ่อนยอดตอนเปิด, แจ้งเตือนบิล, Export/Import" : "Start hidden, bill reminders, JSON/CSV"
-                ) { currentPage = .privacyBackup }
-            }
-            .kuraCardGlass(cornerRadius: 22)
-
-            // Presets & Guide
-            VStack(spacing: 0) {
-                settingsNavRow(
-                    icon: "bolt.fill",
-                    color: .orange,
-                    title: store.isThai ? "จัดการปุ่มลัดด่วน (Presets)" : "Manage Quick Presets",
-                    subtitle: store.isThai ? "\(store.state.presets.count) ปุ่มลัด" : "\(store.state.presets.count) presets"
-                ) { showPresetsSheet = true }
-                Divider().padding(.leading, 54)
-                settingsNavRow(
-                    icon: "questionmark.circle.fill",
-                    color: .teal,
-                    title: store.isThai ? "คู่มือการใช้งาน" : "User Guide",
-                    subtitle: store.isThai ? "วิธีใช้งานฟีเจอร์และคีย์ลัดต่างๆ" : "Tips, gestures & sync guide"
-                ) { showGuideSheet = true }
-            }
-            .kuraCardGlass(cornerRadius: 22)
-
-            // Version Card
-            HStack(spacing: 12) {
-                KuraToriiMark(size: 24, color: KuraPalette.toriiRed)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Kura Native iOS v0.6.1 (Build 10)")
-                        .font(.subheadline.weight(.bold))
-                    Text(store.isThai ? "Apple iOS 26 Liquid Glass · ฟังก์ชันครบตาม Kura Web v4" : "Apple iOS 26 Liquid Glass · Full Kura v4 Parity")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    if let newVer = store.availableAppUpdateVersion {
-                        Text(store.isThai ? "มีอัปเดตใหม่ v\(newVer) พร้อมติดตั้งใน SideStore" : "Update v\(newVer) available in SideStore")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(KuraPalette.moonGold)
-                    }
-                }
-                Spacer()
-            }
-            .padding(14)
-            .kuraCardGlass(cornerRadius: 18)
-        }
-    }
-
-    // MARK: - Sub-Page 1: Account & Sync
+    // MARK: - Sub-Page 1: บัญชีและการเชื่อมต่อ (Account & Optional Google Sheet Sync)
 
     private var accountSubPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "Google Apps Script Web App URL" : "GAS Web App URL")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                TextField("https://script.google.com/macros/s/...", text: $store.gasURL)
-                    .font(.caption)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(10)
-                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        List {
+            Section {
+                if store.accountProfile.isSignedIn {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.largeTitle)
+                            .foregroundStyle(store.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.accountProfile.displayName)
+                                .font(.headline)
+                            Text(store.accountProfile.email)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(store.isThai ? "เชื่อมต่อแล้ว: \(store.accountProfile.linkedProviders.joined(separator: ", "))" : "Linked: \(store.accountProfile.linkedProviders.joined(separator: ", "))")
+                                .font(.caption2)
+                                .foregroundStyle(store.accentColor)
+                        }
+                    }
+                    .padding(.vertical, 4)
 
-                Text(store.isThai ? "รหัส PIN (ถ้าตั้งไว้ใน Script)" : "PIN (if configured)")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-                SecureField("PIN", text: $store.gasPIN)
-                    .padding(10)
-                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    Button {
+                        signInProvider = store.accountProfile.linkedProviders.contains("google") ? "email" : "google"
+                        showAccountSignInSheet = true
+                    } label: {
+                        Label(store.isThai ? "ผูกบัญชีเพิ่มเติม (Google / Email)" : "Link Another Account", systemImage: "link.badge.plus")
+                    }
 
-                HStack(spacing: 10) {
+                    Button(role: .destructive) {
+                        store.signOutAccount()
+                    } label: {
+                        Label(store.isThai ? "ออกจากระบบ" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                } else {
+                    Button {
+                        signInProvider = "google"
+                        showAccountSignInSheet = true
+                    } label: {
+                        Label(store.isThai ? "เข้าสู่ระบบด้วย Google" : "Continue with Google", systemImage: "g.circle.fill")
+                    }
+
+                    Button {
+                        signInProvider = "email"
+                        showAccountSignInSheet = true
+                    } label: {
+                        Label(store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Continue with Email", systemImage: "envelope.fill")
+                    }
+
+                    HStack {
+                        Label(store.isThai ? "Apple / iCloud Sync" : "Apple / iCloud Sync", systemImage: "apple.logo")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(store.isThai ? "เปิดก่อนขึ้น App Store" : "App Store Release")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text(store.isThai ? "บัญชีผู้ใช้ Kura" : "Kura Account")
+            } footer: {
+                Text(store.isThai
+                     ? "จดจำข้อมูลและตั้งค่าของบัญชีบนเครื่อง และสามารถผูกหลายบัญชีพร้อมกันได้"
+                     : "Remembers your profile and settings locally, with multi-account linking.")
+            }
+
+            Section {
+                Toggle(isOn: $store.sheetSyncEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.isThai ? "เชื่อมต่อ Google Sheet (ทางเลือก)" : "Google Sheet Sync (Optional)")
+                            .font(.subheadline.weight(.medium))
+                        Text(store.isThai ? "ปิดได้หากต้องการเก็บข้อมูลเฉพาะในเครื่อง" : "Turn off to keep data local-only")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if store.sheetSyncEnabled {
+                    Toggle(isOn: $store.readOnlySheetSync) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(store.isThai ? "โหมดทดลอง (อ่านอย่างเดียว)" : "Safe Read-Only Mode")
+                                .font(.subheadline.weight(.medium))
+                            Text(store.isThai
+                                 ? "เปิดอยู่ = ดึงข้อมูลมาดูได้ แต่จะไม่เขียนทับ Google Sheet จริงจนกว่าจะปิด"
+                                 : "ON = Pull only, blocks overwriting your live Google Sheet")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    TextField("https://script.google.com/macros/s/...", text: $store.gasURL)
+                        .font(.caption)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+
+                    SecureField(store.isThai ? "รหัส PIN (ถ้ามี)" : "PIN (optional)", text: $store.gasPIN)
+
                     Button {
                         Task { await store.pullFromGoogleSheet() }
                     } label: {
-                        Label(store.isThai ? "ดึงจาก Sheet" : "Pull", systemImage: "icloud.and.arrow.down")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 11)
-                            .kuraLiquidCapsule(tint: .blue, interactive: true)
+                        HStack {
+                            Label(store.isThai ? "ดึงข้อมูลล่าสุดจาก Sheet" : "Pull Latest from Sheet", systemImage: "icloud.and.arrow.down")
+                            Spacer()
+                            if store.isSyncing { ProgressView() }
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .disabled(store.gasURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isSyncing)
 
                     Button {
                         Task { await store.pushToGoogleSheet() }
                     } label: {
-                        Label(store.isThai ? "ส่งขึ้น Sheet" : "Push", systemImage: "icloud.and.arrow.up")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 11)
-                            .kuraLiquidCapsule(tint: store.accentColor, interactive: true)
+                        Label(store.isThai ? "ส่งข้อมูลขึ้น Sheet" : "Push to Sheet", systemImage: "icloud.and.arrow.up")
                     }
-                    .buttonStyle(.plain)
-                }
+                    .disabled(store.readOnlySheetSync || store.gasURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isSyncing)
 
-                if !store.lastSyncMessage.isEmpty {
-                    Text(store.lastSyncMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if !store.lastSyncMessage.isEmpty {
+                        Text(store.lastSyncMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+            } header: {
+                Text(store.isThai ? "ซิงก์ Google Sheet" : "Google Sheet Sync")
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(KuraAmbientBackdrop())
+        .navigationTitle(store.isThai ? "บัญชีและการเชื่อมต่อ" : "Account & Sync")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    // MARK: - Sub-Page 2: Appearance & Liquid Glass
+    // MARK: - Sub-Page 2: การแสดงผลและธีม (Theme, 2 Sans Fonts, Accent Color — No Fake Glass Slider)
 
     private var appearanceSubPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // Theme Mode
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "โหมดสี (Theme)" : "Color Scheme")
-                    .font(.subheadline.weight(.bold))
-                KuraSegmentedPill(
-                    selection: $store.appearanceMode,
-                    items: [
-                        ("light", store.isThai ? "สว่าง" : "Light", "sun.max.fill"),
-                        ("dark", store.isThai ? "มืด" : "Dark", "moon.fill"),
-                        ("system", store.isThai ? "ตามเครื่อง" : "System", "iphone")
-                    ]
-                )
+        List {
+            Section(store.isThai ? "โหมดสี (Theme)" : "Color Scheme") {
+                Picker(store.isThai ? "โหมดสี" : "Theme", selection: $store.appearanceMode) {
+                    Text(store.isThai ? "สว่าง" : "Light").tag("light")
+                    Text(store.isThai ? "มืด" : "Dark").tag("dark")
+                    Text(store.isThai ? "ตามเครื่อง" : "System").tag("system")
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            // Glass Opacity Level
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "ระดับความใสของ Liquid Glass" : "Liquid Glass Opacity")
-                    .font(.subheadline.weight(.bold))
-                KuraSegmentedPill(
-                    selection: $store.glassOpacityLevel,
-                    items: [
-                        ("clear", store.isThai ? "ใสสุด 0%" : "Clear 0%", nil),
-                        ("balanced", store.isThai ? "สมดุล 50%" : "Balanced 50%", nil),
-                        ("solid", store.isThai ? "ทึบ 100%" : "Solid 100%", nil)
-                    ]
-                )
+            Section {
+                Picker(store.isThai ? "รูปแบบตัวอักษร" : "Font Style", selection: $store.fontDesignStyle) {
+                    Text(store.isThai ? "Apple System (มาตรฐาน)" : "Apple System").tag("default")
+                    Text(store.isThai ? "Rounded (มนอุ่น)" : "Rounded Warm").tag("rounded")
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.isThai ? "ตัวอย่างตัวอักษรและตัวเลข" : "Font & Number Preview")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("10,433.30")
+                        .font(.system(size: 26, weight: .bold))
+                        .monospacedDigit()
+                    Text(store.isThai ? "กระเป๋าเงิน · รายรับ · รายจ่าย · เป้าหมายออม" : "Pockets · Income · Expense · Savings Goal")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            } header: {
+                Text(store.isThai ? "รูปแบบตัวอักษร (ไม่มีหัว)" : "Sans-Serif Typography")
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            // Primary Accent Color Swatches
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "สีหลักของแอป (Accent Color)" : "Primary Accent Color")
-                    .font(.subheadline.weight(.bold))
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
+            Section(store.isThai ? "สีหลักของแอป (Accent Color)" : "Primary Accent Color") {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 14) {
                     ForEach(KuraPalette.colorSwatches, id: \.self) { hex in
                         let selected = store.primaryAccentHex.uppercased() == hex.uppercased()
                         Button {
@@ -417,104 +476,88 @@ struct SettingsView: View {
                                     Circle()
                                         .strokeBorder(Color.white, lineWidth: selected ? 3 : 0)
                                 )
-                                .shadow(color: Color(hex: hex).opacity(selected ? 0.55 : 0.15), radius: 5)
+                                .shadow(color: Color(hex: hex).opacity(selected ? 0.45 : 0.12), radius: 4)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 6)
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
-
-            // Aurora Glow Toggle
-            Toggle(isOn: $store.auroraGlowEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.isThai ? "แสงบรรยากาศ Aurora ด้านหลัง" : "Aurora Ambient Glow")
-                        .font(.subheadline.weight(.semibold))
-                    Text(store.isThai ? "เพิ่มมิติแสงอุ่นให้ Liquid Glass สวยคมชัดยิ่งขึ้น" : "Adds warm ambient glow behind Liquid Glass cards")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 20)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(KuraAmbientBackdrop())
+        .navigationTitle(store.isThai ? "การแสดงผลและธีม" : "Appearance & Theme")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    // MARK: - Sub-Page 3: Language, Date, Time & Numbers
+    // MARK: - Sub-Page 3: ภาษา วันที่ และเวลา
 
     private var localeSubPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "ภาษา (Language)" : "Language")
-                    .font(.subheadline.weight(.bold))
-                HStack(spacing: 8) {
-                    quickTogglePill(active: store.isThai, title: "ไทย") { store.setLanguage("th") }
-                    quickTogglePill(active: !store.isThai, title: "English") { store.setLanguage("en") }
+        List {
+            Section(store.isThai ? "ภาษา (Language)" : "Language") {
+                Picker(store.isThai ? "ภาษา" : "Language", selection: Binding(
+                    get: { store.isThai ? "th" : "en" },
+                    set: { store.setLanguage($0) }
+                )) {
+                    Text("ไทย").tag("th")
+                    Text("English").tag("en")
                 }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "รูปแบบปี (Era)" : "Year Format")
-                    .font(.subheadline.weight(.bold))
-                HStack(spacing: 8) {
-                    quickTogglePill(active: store.useBuddhistEra, title: store.isThai ? "พ.ศ." : "Buddhist Era") { store.useBuddhistEra = true }
-                    quickTogglePill(active: !store.useBuddhistEra, title: store.isThai ? "ค.ศ." : "Gregorian") { store.useBuddhistEra = false }
+            Section(store.isThai ? "รูปแบบปี (Era)" : "Year Format") {
+                Picker(store.isThai ? "ปี" : "Era", selection: $store.useBuddhistEra) {
+                    Text(store.isThai ? "พ.ศ." : "Buddhist Era").tag(true)
+                    Text(store.isThai ? "ค.ศ." : "Gregorian").tag(false)
                 }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "รูปแบบเวลา (Time)" : "Time Format")
-                    .font(.subheadline.weight(.bold))
-                HStack(spacing: 8) {
-                    quickTogglePill(active: store.use24HourTime, title: store.isThai ? "24 ชม." : "24-hour") { store.use24HourTime = true }
-                    quickTogglePill(active: !store.use24HourTime, title: store.isThai ? "12 ชม. (AM/PM)" : "12-hour") { store.use24HourTime = false }
+            Section(store.isThai ? "รูปแบบเวลา (Time)" : "Time Format") {
+                Picker(store.isThai ? "เวลา" : "Time", selection: $store.use24HourTime) {
+                    Text(store.isThai ? "24 ชม." : "24-hour").tag(true)
+                    Text(store.isThai ? "12 ชม. (AM/PM)" : "12-hour").tag(false)
                 }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            Toggle(isOn: Binding(
-                get: { store.state.hideDecimals },
-                set: { val in
-                    store.state.hideDecimals = val
-                    store.saveLocal()
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.isThai ? "ซ่อนทศนิยม (.00)" : "Hide Decimals (.00)")
-                        .font(.subheadline.weight(.semibold))
-                    Text(store.isThai ? "แสดงตัวเลขแบบจำนวนเต็มเพื่อความสะอาดตา" : "Display whole numbers without decimal places")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 20)
-        }
-    }
-
-    // MARK: - Sub-Page 4: Privacy & Backup
-
-    private var privacyBackupSubPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 12) {
-                Toggle(isOn: $store.startHidden) {
+            Section(store.isThai ? "การแสดงตัวเลข" : "Numbers") {
+                Toggle(isOn: Binding(
+                    get: { store.state.hideDecimals },
+                    set: { val in
+                        store.state.hideDecimals = val
+                        store.saveLocal()
+                    }
+                )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.isThai ? "ซ่อนยอดเงินอัตโนมัติตอนเปิดแอป" : "Hide Balances on Launch")
-                            .font(.subheadline.weight(.semibold))
-                        Text(store.isThai ? "ปิดตัวเลขเป็น •••••• ทุกครั้งที่เปิดแอป" : "Mask numbers automatically when opening Kura")
+                        Text(store.isThai ? "ซ่อนทศนิยม (.00)" : "Hide Decimals (.00)")
+                            .font(.subheadline.weight(.medium))
+                        Text(store.isThai ? "แสดงตัวเลขแบบจำนวนเต็มเพื่อความสะอาดตา" : "Display whole numbers without decimals")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(KuraAmbientBackdrop())
+        .navigationTitle(store.isThai ? "ภาษา วันที่ และเวลา" : "Language, Date & Time")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 
-                Divider()
+    // MARK: - Sub-Page 4: การแจ้งเตือน
 
+    private var notificationsSubPage: some View {
+        List {
+            Section {
                 Toggle(isOn: Binding(
                     get: { store.billNotificationsEnabled },
                     set: { enabled in
@@ -522,126 +565,166 @@ struct SettingsView: View {
                     }
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.isThai ? "แจ้งเตือนบิลก่อนครบกำหนด" : "Bill Due Reminders")
-                            .font(.subheadline.weight(.semibold))
-                        Text(store.isThai ? "แจ้งเตือนในเครื่องล่วงหน้า 1 วัน เวลา 09:00 น." : "Local alert 1 day before due date at 09:00")
+                        Text(store.isThai ? "แจ้งเตือนบิลรายเดือนล่วงหน้า" : "Monthly Bill Reminders")
+                            .font(.subheadline.weight(.medium))
+                        Text(store.isThai ? "แจ้งเตือนเวลา 09:00 น. ก่อนถึงวันครบกำหนดจ่ายบิล" : "Notify at 09:00 AM before bill due dates")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } footer: {
+                let monthlyCount = store.state.bills.filter { !$0.isYearly }.count
+                Text(store.isThai
+                     ? "ปัจจุบันมีบิลรายเดือนที่ติดตามทั้งหมด \(monthlyCount) รายการ"
+                     : "Currently tracking \(monthlyCount) monthly bills.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(KuraAmbientBackdrop())
+        .navigationTitle(store.isThai ? "การแจ้งเตือน" : "Notifications")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - Sub-Page 5: ความเป็นส่วนตัว & สำรองข้อมูล (Local 10-Snapshot History + Export/Import)
+
+    private var privacyBackupSubPage: some View {
+        List {
+            Section(store.isThai ? "ความเป็นส่วนตัว" : "Privacy") {
+                Toggle(isOn: $store.startHidden) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.isThai ? "ซ่อนยอดเงินอัตโนมัติตอนเปิดแอป" : "Hide Balances on Launch")
+                            .font(.subheadline.weight(.medium))
+                        Text(store.isThai ? "ปิดตัวเลขเป็น •••••• ทุกครั้งที่เปิดแอป" : "Mask numbers automatically when opening Kura")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
 
-            // Export JSON, Export CSV, Import JSON
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.isThai ? "สำรองและนำเข้าข้อมูล" : "Backup & Import")
-                    .font(.subheadline.weight(.bold))
-
-                ShareLink(
-                    item: store.exportJSONString(),
-                    subject: Text("Kura Backup JSON")
-                ) {
-                    Label(store.isThai ? "ส่งออกไฟล์สำรอง (Export JSON)" : "Export JSON Backup", systemImage: "square.and.arrow.up")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .kuraLiquidCapsule(tint: store.accentColor.opacity(0.16), interactive: true)
+            Section {
+                Button {
+                    store.createLocalBackupSnapshot(reason: store.isThai ? "สำรองด้วยตนเอง" : "Manual Snapshot")
+                    copiedFeedback = store.isThai ? "สร้างจุดสำรองข้อมูลในเครื่องแล้ว" : "Created local backup snapshot"
+                } label: {
+                    Label(store.isThai ? "สร้างจุดสำรองตอนนี้" : "Create Backup Snapshot Now", systemImage: "plus.circle.fill")
                 }
-                .buttonStyle(.plain)
 
-                ShareLink(
-                    item: store.exportCSVString(),
-                    subject: Text("Kura Transactions CSV")
-                ) {
-                    Label(store.isThai ? "ส่งออกตารางรายการ (Export CSV)" : "Export Transactions CSV", systemImage: "tablecells")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .kuraLiquidCapsule(interactive: true)
+                if store.localBackups.isEmpty {
+                    Text(store.isThai ? "ยังไม่มีประวัติสำรองข้อมูล (ระบบจะสำรองให้อัตโนมัติทุกครั้งก่อนซิงก์)" : "No snapshots yet (created automatically before sync)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(store.localBackups) { meta in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(meta.reason)
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(meta.timestamp.formatted(date: .abbreviated, time: .shortened)) · \(meta.pocketsCount) \(store.isThai ? "กระเป๋า" : "pockets"), \(meta.txsCount) \(store.isThai ? "รายการ" : "txs")")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(store.isThai ? "กู้คืน" : "Restore") {
+                                pendingRestoreMeta = meta
+                            }
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(store.accentColor)
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .onDelete { offsets in
+                        for idx in offsets {
+                            store.deleteLocalBackup(store.localBackups[idx])
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
+            } header: {
+                Text(store.isThai ? "ประวัติสำรองข้อมูลในเครื่อง (เก็บสูงสุด 10 ชุด)" : "Local Backup Snapshots (Last 10)")
+            }
+
+            Section(store.isThai ? "ส่งออก / นำเข้าไฟล์" : "Export & Import") {
+                Button {
+                    UIPasteboard.general.string = store.exportJSONString()
+                    copiedFeedback = store.isThai ? "คัดลอก JSON Backup ลงคลิปบอร์ดแล้ว" : "Copied JSON backup to clipboard"
+                } label: {
+                    Label(store.isThai ? "คัดลอก JSON Backup" : "Copy JSON Backup", systemImage: "doc.on.doc")
+                }
+
+                Button {
+                    UIPasteboard.general.string = store.exportCSVString()
+                    copiedFeedback = store.isThai ? "คัดลอก CSV รายการลงคลิปบอร์ดแล้ว" : "Copied CSV transactions to clipboard"
+                } label: {
+                    Label(store.isThai ? "คัดลอก CSV รายการธุรกรรม" : "Copy CSV Transactions", systemImage: "tablecells")
+                }
 
                 Button {
                     importText = ""
                     importFeedback = ""
                     showImportJSONSheet = true
                 } label: {
-                    Label(store.isThai ? "นำเข้าข้อมูล (Import JSON)" : "Import JSON Backup", systemImage: "square.and.arrow.down")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .kuraLiquidCapsule(interactive: true)
+                    Label(store.isThai ? "นำเข้าข้อมูลจาก JSON" : "Import from JSON", systemImage: "square.and.arrow.down")
                 }
-                .buttonStyle(.plain)
-
-                Button {
-                    UIPasteboard.general.string = store.exportJSONString()
-                    copiedFeedback = store.isThai ? "คัดลอก JSON ลงคลิปบอร์ดแล้ว" : "Copied JSON to clipboard"
-                } label: {
-                    Label(store.isThai ? "คัดลอก JSON ลงคลิปบอร์ด" : "Copy JSON to Clipboard", systemImage: "doc.on.doc")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-                .buttonStyle(.plain)
 
                 if !copiedFeedback.isEmpty {
                     Text(copiedFeedback)
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.green)
                 }
             }
-            .padding(16)
-            .kuraCardGlass(cornerRadius: 22)
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(KuraAmbientBackdrop())
+        .navigationTitle(store.isThai ? "ความเป็นส่วนตัว & สำรองข้อมูล" : "Privacy & Backup")
+        .navigationBarTitleDisplayMode(.inline)
     }
+}
 
-    // MARK: - Helpers
+struct AccountSignInSheet: View {
+    @EnvironmentObject private var store: KuraStore
+    @Environment(\.dismiss) private var dismiss
 
-    private func quickTogglePill(active: Bool, title: String, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.18)) { action() }
-        } label: {
-            Text(title)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(active ? .white : .secondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
-        }
-        .buttonStyle(.plain)
-    }
+    let provider: String
+    @State private var displayName: String = ""
+    @State private var email: String = ""
 
-    private func settingsNavRow(icon: String, color: Color, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) { action() }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(color)
-                    .frame(width: 32, height: 32)
-                    .background(color.opacity(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(provider == "google"
+                        ? (store.isThai ? "ข้อมูลบัญชี Google" : "Google Account Info")
+                        : (store.isThai ? "ข้อมูลบัญชีอีเมล" : "Email Account Info")) {
+                    TextField(store.isThai ? "ชื่อที่แสดง (เช่น Act)" : "Display name", text: $displayName)
+                    TextField(store.isThai ? "อีเมล (เช่น name@gmail.com)" : "Email address", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .contentShape(Rectangle())
+            .navigationTitle(provider == "google" ? "Google Account" : (store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Email Sign In"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(store.isThai ? "บันทึก" : "Save") {
+                        if store.accountProfile.isSignedIn {
+                            store.linkAccountProvider(provider)
+                        } else {
+                            store.signInAccount(provider: provider, displayName: displayName, email: email)
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                displayName = store.accountProfile.displayName
+                email = store.accountProfile.email
+            }
         }
-        .buttonStyle(.plain)
     }
 }

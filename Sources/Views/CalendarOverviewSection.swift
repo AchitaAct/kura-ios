@@ -14,6 +14,10 @@ struct CalendarOverviewSection: View {
     private let weekdaysTH = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"]
     private let weekdaysEN = ["S", "M", "T", "W", "T", "F", "S"]
 
+    private var todayMonthKey: String { KuraDateHelper.currentMonthKey() }
+    private var todayDay: Int { cal.component(.day, from: Date()) }
+    private var isViewingToday: Bool { displayMonthKey == todayMonthKey && selectedDay == todayDay }
+
     private var monthDate: Date {
         let f = DateFormatter()
         f.calendar = cal
@@ -51,37 +55,62 @@ struct CalendarOverviewSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Month navigation
-            HStack {
+            // Month navigation + 1-tap "วันนี้" jump button
+            HStack(spacing: 8) {
                 Button {
-                    displayMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: displayMonthKey)
-                    selectedDay = 1
+                    withAnimation(.snappy) {
+                        displayMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: displayMonthKey)
+                        selectedDay = 1
+                    }
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
                         .kuraLiquidCircle(interactive: true)
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
+
                 Text(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
                     .font(.subheadline.weight(.bold))
+
+                if !isViewingToday {
+                    Button {
+                        withAnimation(.snappy) {
+                            displayMonthKey = todayMonthKey
+                            selectedDay = todayDay
+                        }
+                    } label: {
+                        Text(store.isThai ? "วันนี้" : "Today")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(store.accentColor)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(store.accentColor.opacity(0.14), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Spacer()
 
                 Button {
-                    displayMonthKey = KuraDateHelper.monthKey(offsetBy: 1, from: displayMonthKey)
-                    selectedDay = 1
+                    withAnimation(.snappy) {
+                        displayMonthKey = KuraDateHelper.monthKey(offsetBy: 1, from: displayMonthKey)
+                        selectedDay = 1
+                    }
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
                         .kuraLiquidCircle(interactive: true)
                 }
                 .buttonStyle(.plain)
             }
 
-            // Weekday header
+            // Weekday header + Days Grid
             let headers = store.isThai ? weekdaysTH : weekdaysEN
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
                 ForEach(headers, id: \.self) { wd in
@@ -91,7 +120,7 @@ struct CalendarOverviewSection: View {
                 }
 
                 ForEach(0..<leadingEmptySlots, id: \.self) { _ in
-                    Color.clear.frame(height: 36)
+                    Color.clear.frame(height: 40)
                 }
 
                 ForEach(1...daysInMonth, id: \.self) { day in
@@ -100,30 +129,44 @@ struct CalendarOverviewSection: View {
                     let hasInc = txs.contains { $0.type == "income" }
                     let hasExp = txs.contains { $0.type == "expense" }
                     let hasBill = !bills.isEmpty
-                    let isSelected = selectedDay == day
+                    let isToday = (displayMonthKey == todayMonthKey && day == todayDay)
+                    let isSelected = (selectedDay == day)
 
                     Button {
                         withAnimation(.snappy) { selectedDay = day }
                     } label: {
                         VStack(spacing: 3) {
-                            Text("\(day)")
-                                .font(.caption.weight(isSelected ? .bold : .medium))
-                                .foregroundStyle(isSelected ? .white : .primary)
+                            ZStack {
+                                if isToday {
+                                    Circle()
+                                        .fill(store.accentColor)
+                                        .frame(width: 28, height: 28)
+                                } else if isSelected {
+                                    Circle()
+                                        .fill(store.accentColor.opacity(0.14))
+                                        .frame(width: 28, height: 28)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(store.accentColor, lineWidth: 1.5)
+                                        )
+                                }
+                                Text("\(day)")
+                                    .font(.caption.weight(isToday || isSelected ? .bold : .medium))
+                                    .foregroundStyle(isToday ? Color.white : (isSelected ? store.accentColor : Color.primary))
+                            }
+
                             HStack(spacing: 2.5) {
-                                if hasInc { Circle().fill(.green).frame(width: 4, height: 4) }
-                                if hasExp { Circle().fill(.red).frame(width: 4, height: 4) }
-                                if hasBill { Circle().fill(.yellow).frame(width: 4, height: 4) }
+                                if hasInc { Circle().fill(Color.green).frame(width: 4, height: 4) }
+                                if hasExp { Circle().fill(Color.red).frame(width: 4, height: 4) }
+                                if hasBill { Circle().fill(Color.orange).frame(width: 4, height: 4) }
                                 if !hasInc && !hasExp && !hasBill {
                                     Color.clear.frame(width: 4, height: 4)
                                 }
                             }
                         }
                         .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(isSelected ? store.accentColor : Color.clear)
-                        )
+                        .frame(height: 40)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -133,7 +176,12 @@ struct CalendarOverviewSection: View {
             HStack(spacing: 14) {
                 legendDot(color: .green, label: store.isThai ? "รายรับ" : "Income")
                 legendDot(color: .red, label: store.isThai ? "รายจ่าย" : "Expense")
-                legendDot(color: .yellow, label: store.isThai ? "วันครบกำหนดบิล" : "Bill Due")
+                legendDot(color: .orange, label: store.isThai ? "วันครบกำหนดบิล" : "Bill Due")
+                Spacer()
+                HStack(spacing: 4) {
+                    Circle().fill(store.accentColor).frame(width: 7, height: 7)
+                    Text(store.isThai ? "วันนี้" : "Today")
+                }
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -145,16 +193,26 @@ struct CalendarOverviewSection: View {
             let dayBills = monthlyBillsByDay[selectedDay] ?? []
 
             VStack(alignment: .leading, spacing: 8) {
-                Text((store.isThai ? "วันที่ " : "Day ") + "\(selectedDay) · \(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                HStack {
+                    Text((store.isThai ? "วันที่ " : "Day ") + "\(selectedDay) · \(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                    if displayMonthKey == todayMonthKey && selectedDay == todayDay {
+                        Text(store.isThai ? "วันนี้" : "Today")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(store.accentColor, in: Capsule())
+                    }
+                }
 
                 if !dayBills.isEmpty {
                     ForEach(dayBills) { bill in
                         HStack {
                             Image(systemName: "bell.badge.fill")
                                 .font(.caption)
-                                .foregroundStyle(.yellow)
+                                .foregroundStyle(.orange)
                             Text(bill.name)
                                 .font(.caption.weight(.semibold))
                             Spacer()
@@ -178,7 +236,7 @@ struct CalendarOverviewSection: View {
                         } label: {
                             HStack {
                                 Circle()
-                                    .fill(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .red))
+                                    .fill(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.red))
                                     .frame(width: 7, height: 7)
                                 Text(tx.title)
                                     .font(.subheadline)
@@ -188,7 +246,7 @@ struct CalendarOverviewSection: View {
                                 Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                                     .font(.subheadline.weight(.semibold))
                                     .monospacedDigit()
-                                    .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
+                                    .foregroundStyle(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.primary))
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
@@ -199,7 +257,7 @@ struct CalendarOverviewSection: View {
             }
         }
         .padding(16)
-        .kuraCardGlass(cornerRadius: 22)
+        .kuraCardGlass(cornerRadius: 20)
         .onAppear {
             if let monthKey, !monthKey.isEmpty {
                 displayMonthKey = monthKey

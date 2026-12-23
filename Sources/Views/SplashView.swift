@@ -272,27 +272,27 @@ struct SplashView: View {
         hasTriggeredOpen = true
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
 
-        // 3D doors swing open + Conan light blade + camera zoom
-        withAnimation(.timingCurve(0.22, 0.85, 0.36, 1.0, duration: 0.78)) {
+        // 3D doors swing open smoothly (0.95s) + Conan-style vertical golden light blade
+        withAnimation(.timingCurve(0.20, 0.82, 0.34, 1.0, duration: 0.95)) {
             isPressing = false
             isOpening = true
         }
 
-        // Warm sanctuary flash blooms as doors reach wide open
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
-            withAnimation(.easeIn(duration: 0.28)) {
-                flashOpacity = 0.92
+        // Warm sanctuary golden flash blooms clearly (0.45s) as doors swing wide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
+            withAnimation(.easeInOut(duration: 0.45)) {
+                flashOpacity = 0.95
             }
         }
 
-        // Crossfade smoothly into the app
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.64) {
-            withAnimation(.easeOut(duration: 0.32)) {
+        // Gentle crossfade into the clean app canvas
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.88) {
+            withAnimation(.easeOut(duration: 0.38)) {
                 sceneOpacity = 0.0
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.94) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.28) {
             onFinished()
         }
     }
@@ -388,6 +388,21 @@ struct SplashView: View {
     // MARK: - Center Double Golden-Cedar Hikido Doors
 
     private func hikidoCedarDoor(isLeft: Bool, width: CGFloat, height: CGFloat) -> some View {
+        let assetName = isLeft ? "splash_door_left" : "splash_door_right"
+        return Group {
+            if let customArt = UIImage(named: assetName) {
+                Image(uiImage: customArt)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: width, height: height)
+                    .clipped()
+            } else {
+                proceduralCedarDoor(isLeft: isLeft, width: width, height: height)
+            }
+        }
+    }
+
+    private func proceduralCedarDoor(isLeft: Bool, width: CGFloat, height: CGFloat) -> some View {
         ZStack {
             // Rich Golden-Cedar Base Gradient (Polished from Kura Web v4)
             LinearGradient(
@@ -657,29 +672,42 @@ struct SplashView: View {
                     style: StrokeStyle(lineWidth: 10.5, lineCap: .round)
                 )
 
-                // 4 White Zigzag Paper Shide hanging symmetrically
-                let positions: [CGFloat] = [0.24, 0.42, 0.58, 0.76]
+                // 4 Authentic Folded Stepped Paper Shide (folded washi trapezoids, not lightning bolts)
+                let positions: [CGFloat] = [0.25, 0.42, 0.58, 0.75]
                 for frac in positions {
                     let x = sz.width * frac
-                    // Compute approximate curve Y at t = frac
                     let t = frac
-                    let curveY = (1 - t) * (1 - t) * startY + 2 * (1 - t) * t * (startY + 34) + t * t * startY
-                    var shide = Path()
-                    shide.move(to: CGPoint(x: x, y: curveY + 2))
-                    shide.addLine(to: CGPoint(x: x - 6, y: curveY + 13))
-                    shide.addLine(to: CGPoint(x: x + 4.5, y: curveY + 20))
-                    shide.addLine(to: CGPoint(x: x - 4.5, y: curveY + 32))
+                    let cy = (1 - t) * (1 - t) * startY + 2 * (1 - t) * t * (startY + 34) + t * t * startY
 
-                    ctx.stroke(
-                        shide.offsetBy(dx: 1, dy: 2),
-                        with: .color(Color.black.opacity(0.35)),
-                        style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
-                    )
-                    ctx.stroke(
-                        shide,
-                        with: .color(Color(hex: "#FAF5E8").opacity(0.95)),
-                        style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
-                    )
+                    // 3 folded stepped paper segments
+                    let seg1 = Path { p in
+                        p.move(to: CGPoint(x: x - 3.5, y: cy + 2))
+                        p.addLine(to: CGPoint(x: x + 3.5, y: cy + 2))
+                        p.addLine(to: CGPoint(x: x + 5.5, y: cy + 12))
+                        p.addLine(to: CGPoint(x: x - 2.0, y: cy + 12))
+                        p.closeSubpath()
+                    }
+                    let seg2 = Path { p in
+                        p.move(to: CGPoint(x: x - 2.0, y: cy + 11))
+                        p.addLine(to: CGPoint(x: x + 5.5, y: cy + 11))
+                        p.addLine(to: CGPoint(x: x + 2.5, y: cy + 22))
+                        p.addLine(to: CGPoint(x: x - 5.5, y: cy + 22))
+                        p.closeSubpath()
+                    }
+                    let seg3 = Path { p in
+                        p.move(to: CGPoint(x: x - 5.5, y: cy + 21))
+                        p.addLine(to: CGPoint(x: x + 2.5, y: cy + 21))
+                        p.addLine(to: CGPoint(x: x + 5.0, y: cy + 33))
+                        p.addLine(to: CGPoint(x: x - 3.5, y: cy + 33))
+                        p.closeSubpath()
+                    }
+
+                    for seg in [seg1, seg2, seg3] {
+                        ctx.fill(seg.offsetBy(dx: 1.2, dy: 2.0), with: .color(Color.black.opacity(0.28)))
+                    }
+                    ctx.fill(seg1, with: .color(Color(hex: "#FBF8F0")))
+                    ctx.fill(seg2, with: .color(Color(hex: "#EDE6D6")))
+                    ctx.fill(seg3, with: .color(Color(hex: "#FBF8F0")))
                 }
             }
             .frame(width: width, height: eavesHeight + 56)

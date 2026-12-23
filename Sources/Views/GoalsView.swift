@@ -10,9 +10,9 @@ struct GoalsView: View {
     @State private var budgetDisplayMode: String = "spent" // "spent" | "remaining"
     @State private var portfolioRange: String = "all" // "3m" | "1y" | "all"
 
-    @State private var showAddPocket: Bool = false
-    @State private var addPocketRole: String = "goal"
+    @State private var showAddUnified: Bool = false
     @State private var editingPocket: KuraPocket? = nil
+    @State private var editingBudget: KuraBudget? = nil
 
     @State private var showAddPortfolio: Bool = false
     @State private var editingPortfolio: KuraPortfolioItem? = nil
@@ -113,8 +113,7 @@ struct GoalsView: View {
                     primaryIcon: "plus",
                     onPrimaryAction: {
                         if mainTab == 0 {
-                            addPocketRole = (goalFilter == "budget") ? "budget" : "goal"
-                            showAddPocket = true
+                            showAddUnified = true
                         } else {
                             showAddPortfolio = true
                         }
@@ -145,13 +144,23 @@ struct GoalsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showAddPocket) {
-            PocketEditorSheet(defaultRole: addPocketRole)
+        .sheet(isPresented: $showAddUnified) {
+            UnifiedGoalBudgetEditorSheet()
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $editingPocket) { pocket in
             PocketEditorSheet(editing: pocket)
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $editingBudget) { budget in
+            UnifiedGoalBudgetEditorSheet(editingBudget: budget)
+                .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showAddPortfolio) {
             PortfolioEditorSheet()
@@ -175,8 +184,10 @@ struct GoalsView: View {
                 Spacer()
             }
 
+            let standaloneBudgets: [KuraBudget] = (goalFilter == "goal") ? [] : store.state.budgets
+
             // Budget Display Mode Toggle
-            if goalFilter != "goal" && !budgetPockets.isEmpty {
+            if goalFilter != "goal" && (!budgetPockets.isEmpty || !standaloneBudgets.isEmpty) {
                 HStack(spacing: 8) {
                     Text(store.isThai ? "แสดงงบแบบ:" : "Budget view:")
                         .font(.caption2.weight(.semibold))
@@ -186,7 +197,7 @@ struct GoalsView: View {
                     } label: {
                         Text(store.isThai ? "ดูยอดที่ใช้ไป" : "Spent")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(budgetDisplayMode == "spent" ? .white : .secondary)
+                            .foregroundStyle(budgetDisplayMode == "spent" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .kuraLiquidCapsule(tint: budgetDisplayMode == "spent" ? store.accentColor : nil, interactive: true)
@@ -198,7 +209,7 @@ struct GoalsView: View {
                     } label: {
                         Text(store.isThai ? "ดูยอดคงเหลือจริง" : "Remaining")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(budgetDisplayMode == "remaining" ? .white : .secondary)
+                            .foregroundStyle(budgetDisplayMode == "remaining" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .kuraLiquidCapsule(tint: budgetDisplayMode == "remaining" ? store.accentColor : nil, interactive: true)
@@ -207,23 +218,26 @@ struct GoalsView: View {
                 }
             }
 
-            if filteredGoalBudgetPockets.isEmpty {
+            if filteredGoalBudgetPockets.isEmpty && standaloneBudgets.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "target")
                         .font(.largeTitle)
                         .foregroundStyle(store.accentColor.opacity(0.7))
-                    Text(store.isThai ? "ยังไม่มีกระเป๋าเป้าหมายหรือคุมงบ" : "No goal or budget pockets yet")
+                    Text(store.isThai ? "ยังไม่มีเป้าหมายหรือวงเงินคุมงบ" : "No goals or budgets yet")
                         .font(.subheadline.weight(.semibold))
-                    Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือวงเงินคุมงบ" : "Tap + Add to create a savings goal or budget limit")
+                    Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือคุมงบรายจ่าย" : "Tap + Add to create a savings goal or budget")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(28)
-                .kuraCardGlass(cornerRadius: 22)
+                .kuraCardGlass(cornerRadius: 18)
             } else {
                 ForEach(filteredGoalBudgetPockets) { pocket in
                     goalOrBudgetCard(pocket)
+                }
+                ForEach(standaloneBudgets) { budget in
+                    standaloneBudgetCard(budget)
                 }
             }
         }
@@ -236,7 +250,7 @@ struct GoalsView: View {
         } label: {
             Text(label)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(active ? .white : .primary)
+                .foregroundStyle(active ? Color.white : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
@@ -321,14 +335,14 @@ struct GoalsView: View {
                     Text(KuraDateHelper.formatMoney(displayPrimary, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                         .font(.title3.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(isOverBudget ? .red : .primary)
+                        .foregroundStyle(isOverBudget ? Color.red : Color.primary)
                     Text("/ " + KuraDateHelper.formatMoney(target, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(Int(ratio * 100))%")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(isGoalReached ? .green : (isOverBudget ? .red : pColor))
+                        .foregroundStyle(isGoalReached ? Color.green : (isOverBudget ? Color.red : pColor))
                 }
 
                 ProgressView(value: ratio)
@@ -337,6 +351,83 @@ struct GoalsView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .kuraCardGlass(cornerRadius: 20, tint: pColor.opacity(0.06), borderColor: pColor.opacity(0.35))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func standaloneBudgetCard(_ budget: KuraBudget) -> some View {
+        let bColor = Color(hex: budget.color ?? "#EA580C")
+        let spent = store.budgetSpent(for: budget)
+        let remaining = max(0, budget.limit - spent)
+        let cycleLow = (budget.cycle ?? "monthly").lowercased()
+        let isWeekly = cycleLow.contains("week") || cycleLow.contains("สัปดาห์")
+        let cycleLabel = isWeekly ? (store.isThai ? "รายสัปดาห์" : "Weekly") : (store.isThai ? "รายเดือน" : "Monthly")
+        let effectiveMode = budgetDisplayMode
+        let primaryVal = effectiveMode == "remaining" ? remaining : spent
+        let ratio = budget.limit > 0 ? min(1.0, max(0.0, spent / budget.limit)) : 0
+        let isOver = budget.limit > 0 && spent > budget.limit
+
+        return Button {
+            editingBudget = budget
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: kuraSFSymbol(for: nil, pocketName: budget.name))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(bColor)
+                        .frame(width: 36, height: 36)
+                        .background(bColor.opacity(0.14), in: Circle())
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(budget.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isOver {
+                                Text(store.isThai ? "เกินงบ" : "Over")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(Color.red, in: Capsule())
+                            }
+                        }
+                        Text(store.isThai
+                             ? "คุมงบ\(cycleLabel) · \(effectiveMode == "remaining" ? "คงเหลือ" : "ใช้ไปแล้ว")"
+                             : "\(cycleLabel) Budget · \(effectiveMode == "remaining" ? "Remaining" : "Spent")")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Image(systemName: "pencil")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(alignment: .firstTextBaseline) {
+                    Text(KuraDateHelper.formatMoney(primaryVal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(isOver ? Color.red : Color.primary)
+                    Text("/ " + KuraDateHelper.formatMoney(budget.limit, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int(ratio * 100))%")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(isOver ? Color.red : bColor)
+                }
+
+                ProgressView(value: ratio)
+                    .tint(isOver ? Color.red : bColor)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .kuraCardGlass(cornerRadius: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -355,7 +446,7 @@ struct GoalsView: View {
                     } label: {
                         Text(label)
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(active ? .white : .primary)
+                            .foregroundStyle(active ? Color.white : Color.primary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
                             .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
@@ -591,6 +682,174 @@ struct PortfolioEditorSheet: View {
                     costText = String(format: "%.2f", editing.cost)
                     date = KuraDateHelper.date(from: editing.date)
                     note = editing.note ?? ""
+                }
+            }
+        }
+    }
+}
+
+
+/// Unified Goal & Budget Creator/Editor with single toggle: "เชื่อมกระเป๋าเงิน (แสดงบนหน้าหลัก)".
+struct UnifiedGoalBudgetEditorSheet: View {
+    @EnvironmentObject private var store: KuraStore
+    @Environment(\.dismiss) private var dismiss
+
+    var editingBudget: KuraBudget? = nil
+
+    @State private var name: String = ""
+    @State private var targetText: String = ""
+    @State private var initialBalanceText: String = "0"
+    @State private var mode: String = "goal" // "goal" | "budget"
+    @State private var linkToPocket: Bool = true
+    @State private var cycle: String = "monthly"
+    @State private var keywordsText: String = ""
+    @State private var colorHex: String = "#EA580C"
+    @State private var showDeleteConfirm: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(store.isThai ? "ข้อมูลเป้าหมาย / งบประมาณ" : "Goal or Budget Details") {
+                    TextField(store.isThai ? "ชื่อ (เช่น ออมซื้อของ, ค่าอาหาร, ค่ารถ)" : "Name", text: $name)
+                    TextField(store.isThai ? "วงเงิน / ยอดเป้าหมาย" : "Target / Limit", text: $targetText)
+                        .keyboardType(.decimalPad)
+
+                    if editingBudget == nil {
+                        Picker(store.isThai ? "ประเภท" : "Type", selection: $mode) {
+                            Text(store.isThai ? "เป้าหมายออม" : "Savings Goal").tag("goal")
+                            Text(store.isThai ? "คุมงบรายจ่าย" : "Spending Budget").tag("budget")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+
+                if editingBudget == nil {
+                    Section {
+                        Toggle(isOn: $linkToPocket) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(store.isThai ? "เชื่อมกระเป๋าเงิน (แสดงบนหน้าหลัก)" : "Link to Pocket (Show on Home)")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(linkToPocket
+                                     ? (store.isThai ? "สร้างเป็นกระเป๋าเงินและแสดงบนหน้าภาพรวมด้วย" : "Creates a pocket shown on Home")
+                                     : (store.isThai ? "ติดตามเฉพาะในหน้าเป้าหมาย ไม่รกหน้าหลัก" : "Tracked only inside Goals tab"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if linkToPocket {
+                            TextField(store.isThai ? "ยอดเงินตั้งต้นในกระเป๋า" : "Starting pocket balance", text: $initialBalanceText)
+                                .keyboardType(.decimalPad)
+                        }
+                    }
+                }
+
+                if !linkToPocket || editingBudget != nil {
+                    Section(store.isThai ? "การติดตามงบอัตโนมัติ" : "Tracking Options") {
+                        Picker(store.isThai ? "รอบการคำนวณ" : "Cycle", selection: $cycle) {
+                            Text(store.isThai ? "รายสัปดาห์" : "Weekly").tag("weekly")
+                            Text(store.isThai ? "รายเดือน" : "Monthly").tag("monthly")
+                        }
+                        .pickerStyle(.segmented)
+
+                        TextField(store.isThai ? "คำค้นหาคั่นด้วยคอมม่า (เช่น กาแฟ, ข้าว)" : "Keywords (comma-separated)", text: $keywordsText)
+                    }
+                }
+
+                Section(store.isThai ? "สีประจำรายการ" : "Color") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
+                        ForEach(KuraPalette.colorSwatches, id: \.self) { hex in
+                            Button {
+                                colorHex = hex
+                            } label: {
+                                Circle()
+                                    .fill(Color(hex: hex))
+                                    .frame(width: 30, height: 30)
+                                    .overlay(
+                                        Circle()
+                                            .strokeBorder(Color.white, lineWidth: colorHex.uppercased() == hex.uppercased() ? 3 : 0)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if editingBudget != nil {
+                    Section {
+                        Button(role: .destructive) {
+                            showDeleteConfirm = true
+                        } label: {
+                            Label(store.isThai ? "ลบงบประมาณนี้" : "Delete Budget", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(editingBudget == nil ? (store.isThai ? "เพิ่มเป้าหมาย / งบ" : "New Goal or Budget") : (store.isThai ? "แก้ไขงบประมาณ" : "Edit Budget"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(store.isThai ? "บันทึก" : "Save") {
+                        let targetVal = Double(targetText.replacingOccurrences(of: ",", with: "")) ?? 0
+                        let kwList = keywordsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                        if let editingBudget {
+                            store.updateBudget(
+                                id: editingBudget.id,
+                                name: name,
+                                limit: targetVal,
+                                cycle: cycle,
+                                keywords: kwList,
+                                color: colorHex,
+                                displayMode: editingBudget.displayMode ?? "spent"
+                            )
+                        } else if linkToPocket {
+                            let startBal = Double(initialBalanceText.replacingOccurrences(of: ",", with: "")) ?? 0
+                            store.addPocket(
+                                name: name,
+                                balance: startBal,
+                                color: colorHex,
+                                icon: mode == "goal" ? "piggy-bank" : "wallet",
+                                role: mode,
+                                goalTarget: mode == "goal" ? targetVal : 0,
+                                budgetLimit: mode == "budget" ? targetVal : 0
+                            )
+                        } else {
+                            store.addBudget(
+                                name: name,
+                                limit: targetVal,
+                                cycle: cycle,
+                                keywords: kwList,
+                                color: colorHex
+                            )
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (Double(targetText.replacingOccurrences(of: ",", with: "")) ?? 0) <= 0)
+                }
+            }
+            .alert(store.isThai ? "ยืนยันลบงบประมาณ?" : "Delete this budget?", isPresented: $showDeleteConfirm) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let editingBudget {
+                        store.deleteBudget(id: editingBudget.id)
+                    }
+                    dismiss()
+                }
+            }
+            .onAppear {
+                if let b = editingBudget {
+                    name = b.name
+                    targetText = String(format: "%.0f", b.limit)
+                    linkToPocket = false
+                    mode = "budget"
+                    cycle = (b.cycle ?? "monthly").lowercased().contains("week") ? "weekly" : "monthly"
+                    keywordsText = (b.keywords ?? []).joined(separator: ", ")
+                    colorHex = b.color ?? "#EA580C"
                 }
             }
         }

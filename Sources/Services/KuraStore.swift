@@ -17,17 +17,30 @@ final class KuraStore: ObservableObject {
         didSet { UserDefaults.standard.set(billNotificationsEnabled, forKey: "kura_bill_notifs") }
     }
 
-    // MARK: - Kura Web v4 Appearance, Locale & Safe-to-Spend Preferences
-    /// "clear" (0%) | "balanced" (50%) | "solid" (100%)
-    @Published var glassOpacityLevel: String {
-        didSet { UserDefaults.standard.set(glassOpacityLevel, forKey: "kura_glass_opacity") }
+    // MARK: - Kura v0.7.0 Clean Preferences, Account & Safe Sync
+    /// "default" (Apple System Sans) | "rounded" (Rounded Warm Sans)
+    @Published var fontDesignStyle: String {
+        didSet { UserDefaults.standard.set(fontDesignStyle, forKey: "kura_font_design") }
     }
-    @Published var fontScaleLarge: Bool {
-        didSet { UserDefaults.standard.set(fontScaleLarge, forKey: "kura_font_large") }
+    /// "horizontal" | "stack" | "list"
+    @Published var pocketViewStyle: String {
+        didSet { UserDefaults.standard.set(pocketViewStyle, forKey: "kura_pocket_view") }
     }
-    @Published var auroraGlowEnabled: Bool {
-        didSet { UserDefaults.standard.set(auroraGlowEnabled, forKey: "kura_aurora_glow") }
+    @Published var sheetSyncEnabled: Bool {
+        didSet { UserDefaults.standard.set(sheetSyncEnabled, forKey: "kura_sheet_sync_enabled") }
     }
+    /// Safe Test Mode: ON by default in v0.7.0 so testing never overwrites live Google Sheet until unlocked.
+    @Published var readOnlySheetSync: Bool {
+        didSet { UserDefaults.standard.set(readOnlySheetSync, forKey: "kura_readonly_sync_v07") }
+    }
+    @Published var accountProfile: KuraAccountProfile {
+        didSet {
+            if let data = try? JSONEncoder().encode(accountProfile) {
+                UserDefaults.standard.set(data, forKey: "kura_account_profile")
+            }
+        }
+    }
+    @Published var localBackups: [KuraLocalBackupMeta] = []
     @Published var useBuddhistEra: Bool {
         didSet { UserDefaults.standard.set(useBuddhistEra, forKey: "kura_buddhist_era") }
     }
@@ -70,11 +83,19 @@ final class KuraStore: ObservableObject {
     init() {
         self.gasURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.gasPIN = UserDefaults.standard.string(forKey: "kura_gas_pin") ?? ""
-        self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "dark"
+        let savedURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
+        self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "system"
         self.billNotificationsEnabled = UserDefaults.standard.bool(forKey: "kura_bill_notifs")
-        self.glassOpacityLevel = UserDefaults.standard.string(forKey: "kura_glass_opacity") ?? "clear"
-        self.fontScaleLarge = UserDefaults.standard.bool(forKey: "kura_font_large")
-        self.auroraGlowEnabled = UserDefaults.standard.object(forKey: "kura_aurora_glow") as? Bool ?? true
+        self.fontDesignStyle = UserDefaults.standard.string(forKey: "kura_font_design") ?? "default"
+        self.pocketViewStyle = UserDefaults.standard.string(forKey: "kura_pocket_view") ?? "horizontal"
+        self.sheetSyncEnabled = UserDefaults.standard.object(forKey: "kura_sheet_sync_enabled") as? Bool ?? !savedURL.isEmpty
+        self.readOnlySheetSync = UserDefaults.standard.object(forKey: "kura_readonly_sync_v07") as? Bool ?? true
+        if let accData = UserDefaults.standard.data(forKey: "kura_account_profile"),
+           let decodedAcc = try? JSONDecoder().decode(KuraAccountProfile.self, from: accData) {
+            self.accountProfile = decodedAcc
+        } else {
+            self.accountProfile = KuraAccountProfile()
+        }
         self.useBuddhistEra = UserDefaults.standard.object(forKey: "kura_buddhist_era") as? Bool ?? true
         self.use24HourTime = UserDefaults.standard.object(forKey: "kura_24h_time") as? Bool ?? true
         self.startHidden = UserDefaults.standard.bool(forKey: "kura_start_hidden")
@@ -88,6 +109,7 @@ final class KuraStore: ObservableObject {
         }
 
         loadLocal()
+        loadBackupIndex()
         if self.startHidden {
             self.state.privacy = true
         }
@@ -105,6 +127,44 @@ final class KuraStore: ObservableObject {
         case "dark": return .dark
         default: return nil
         }
+    }
+
+    var fontDesign: Font.Design {
+        fontDesignStyle == "rounded" ? .rounded : .default
+    }
+
+    func cyclePocketViewStyle() {
+        switch pocketViewStyle {
+        case "horizontal": pocketViewStyle = "stack"
+        case "stack": pocketViewStyle = "list"
+        default: pocketViewStyle = "horizontal"
+        }
+    }
+
+    // MARK: - Account Profile Actions
+
+    func signInAccount(provider: String, displayName: String, email: String) {
+        let cleanName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        var linked = accountProfile.linkedProviders
+        if !linked.contains(provider) { linked.append(provider) }
+        accountProfile = KuraAccountProfile(
+            displayName: cleanName.isEmpty ? (cleanEmail.components(separatedBy: "@").first ?? "Kura User") : cleanName,
+            email: cleanEmail,
+            provider: provider,
+            linkedProviders: linked,
+            isSignedIn: true
+        )
+    }
+
+    func linkAccountProvider(_ provider: String) {
+        if !accountProfile.linkedProviders.contains(provider) {
+            accountProfile.linkedProviders.append(provider)
+        }
+    }
+
+    func signOutAccount() {
+        accountProfile = KuraAccountProfile()
     }
 
     var visiblePockets: [KuraPocket] {
@@ -146,33 +206,126 @@ final class KuraStore: ObservableObject {
         unpaidMonthlyBills.reduce(0) { $0 + $1.amount }
     }
 
-    /// Net debt position: receivable (owed to you) minus payable (you owe).
+    /// Separate debt buckets so Owed, Installments, and Receivables are never conflated.
+    var activeOwedDebts: [KuraDebt] {
+        state.debts.filter { !$0.isSettled && $0.direction != "owed" && !$0.isInstallment }
+    }
+    var activeInstallmentDebts: [KuraDebt] {
+        state.debts.filter { !$0.isSettled && $0.isInstallment }
+    }
+    var activeReceivableDebts: [KuraDebt] {
+        state.debts.filter { !$0.isSettled && $0.direction == "owed" && !$0.isInstallment }
+    }
+
+    var debtsOwedTotal: Double {
+        activeOwedDebts.reduce(0) { $0 + $1.remaining }
+    }
+    var debtsInstallmentTotal: Double {
+        activeInstallmentDebts.reduce(0) { $0 + $1.remaining }
+    }
+    var debtsReceivableTotal: Double {
+        activeReceivableDebts.reduce(0) { $0 + $1.remaining }
+    }
+
+    /// Net debt position: receivable minus direct owed (installments shown separately).
     var debtsNetSummary: Double {
-        let receivable = state.debts.filter { !$0.isSettled && $0.direction == "owed" }.reduce(0) { $0 + $1.remaining }
-        let payable = state.debts.filter { !$0.isSettled && $0.direction != "owed" }.reduce(0) { $0 + $1.remaining }
-        return receivable - payable
+        debtsReceivableTotal - debtsOwedTotal
     }
 
     var activeDebtsCount: Int {
         state.debts.filter { !$0.isSettled }.count
     }
 
-    /// Extracts unique #hashtag tokens from transaction titles and notes for quick filtering.
+    /// Clean #hashtag extractor: excludes pure numeric tags (#1, #2250112938), installment codes, and #สลิป.
     var allHashtags: [String] {
         var seen = Set<String>()
         var result: [String] = []
+        let ignored: Set<String> = ["#สลิป", "#slip", "#ref", "#id"]
         for tx in sortedTxs {
             let combined = tx.title + " " + (tx.note ?? "")
             let words = combined.components(separatedBy: CharacterSet.whitespacesAndNewlines)
             for w in words where w.hasPrefix("#") && w.count > 1 {
                 let tag = w.trimmingCharacters(in: CharacterSet(charactersIn: ",.;:()[]"))
-                if tag.count > 1 && !seen.contains(tag.lowercased()) {
-                    seen.insert(tag.lowercased())
+                let body = String(tag.dropFirst())
+                let lower = tag.lowercased()
+                let isNumericOnly = !body.isEmpty && body.allSatisfy { $0.isNumber || $0 == "/" || $0 == "-" }
+                if body.count >= 2 && !isNumericOnly && !ignored.contains(lower) && !seen.contains(lower) {
+                    seen.insert(lower)
                     result.append(tag)
                 }
             }
         }
         return Array(result.prefix(12))
+    }
+
+    // MARK: - Standalone Keyword Budgets CRUD & Calculation
+
+    func budgetSpent(for budget: KuraBudget) -> Double {
+        let cycle = (budget.cycle ?? "monthly").lowercased()
+        let cal = Calendar(identifier: .gregorian)
+        let now = Date()
+        let currentMonth = KuraDateHelper.currentMonthKey()
+        let startOfWeek = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
+        let weekStartISO = KuraDateHelper.isoString(from: startOfWeek)
+
+        let keywords = (budget.keywords ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
+        let nameKey = budget.name.lowercased()
+
+        let matched = state.txs.filter { tx in
+            guard tx.type == "expense" else { return false }
+            if cycle.contains("week") || cycle.contains("สัปดาห์") {
+                guard tx.date >= weekStartISO else { return false }
+            } else {
+                guard KuraDateHelper.monthKey(from: tx.date) == currentMonth else { return false }
+            }
+            if let pid = budget.pocketId, !pid.isEmpty, tx.pocketId == pid {
+                return true
+            }
+            let hay = (tx.title + " " + (tx.note ?? "")).lowercased()
+            if !keywords.isEmpty {
+                return keywords.contains(where: { hay.contains($0) })
+            }
+            return hay.contains(nameKey)
+        }
+        let computed = matched.reduce(0) { $0 + $1.amount }
+        if computed > 0 { return computed }
+        return budget.spent ?? 0
+    }
+
+    func addBudget(name: String, limit: Double, cycle: String = "monthly", keywords: [String] = [], color: String = "#EA580C", displayMode: String = "spent", pocketId: String? = nil) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, limit > 0 else { return }
+        let b = KuraBudget(
+            id: "bg_" + String(Int(Date().timeIntervalSince1970 * 1000)),
+            name: clean,
+            spent: 0,
+            limit: limit,
+            color: color,
+            pocketId: pocketId,
+            cycle: cycle,
+            keywords: keywords.isEmpty ? nil : keywords,
+            displayMode: displayMode
+        )
+        state.budgets.append(b)
+        persistAndMaybePush()
+    }
+
+    func updateBudget(id: String, name: String, limit: Double, cycle: String, keywords: [String], color: String, displayMode: String) {
+        guard let idx = state.budgets.firstIndex(where: { $0.id == id }) else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, limit > 0 else { return }
+        state.budgets[idx].name = clean
+        state.budgets[idx].limit = limit
+        state.budgets[idx].cycle = cycle
+        state.budgets[idx].keywords = keywords.isEmpty ? nil : keywords
+        state.budgets[idx].color = color
+        state.budgets[idx].displayMode = displayMode
+        persistAndMaybePush()
+    }
+
+    func deleteBudget(id: String) {
+        state.budgets.removeAll { $0.id == id }
+        persistAndMaybePush()
     }
 
     // MARK: - 5-Mode Safe-to-Spend Engine
@@ -263,7 +416,80 @@ final class KuraStore: ObservableObject {
     }
 
     var hasCloudSync: Bool {
-        !gasURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        sheetSyncEnabled && !gasURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    // MARK: - Local 10-Snapshot Backup History
+
+    private var backupsDirURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("kura_backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private var backupIndexURL: URL {
+        backupsDirURL.appendingPathComponent("index.json")
+    }
+
+    private func loadBackupIndex() {
+        guard let data = try? Data(contentsOf: backupIndexURL),
+              let decoded = try? JSONDecoder().decode([KuraLocalBackupMeta].self, from: data) else {
+            localBackups = []
+            return
+        }
+        localBackups = decoded.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    private func saveBackupIndex() {
+        if let data = try? JSONEncoder().encode(localBackups) {
+            try? data.write(to: backupIndexURL, options: .atomic)
+        }
+    }
+
+    func createLocalBackupSnapshot(reason: String) {
+        guard !state.pockets.isEmpty || !state.txs.isEmpty else { return }
+        let id = "bk_" + String(Int(Date().timeIntervalSince1970 * 1000))
+        let filename = "\(id).json"
+        let fileURL = backupsDirURL.appendingPathComponent(filename)
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        do {
+            try data.write(to: fileURL, options: .atomic)
+            let meta = KuraLocalBackupMeta(
+                id: id,
+                timestamp: Date(),
+                filename: filename,
+                pocketsCount: state.pockets.count,
+                txsCount: state.txs.count,
+                totalBalance: totalBalance,
+                reason: reason
+            )
+            localBackups.insert(meta, at: 0)
+            while localBackups.count > 10 {
+                let removed = localBackups.removeLast()
+                try? FileManager.default.removeItem(at: backupsDirURL.appendingPathComponent(removed.filename))
+            }
+            saveBackupIndex()
+        } catch {}
+    }
+
+    func restoreLocalBackup(_ meta: KuraLocalBackupMeta) -> Bool {
+        let fileURL = backupsDirURL.appendingPathComponent(meta.filename)
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode(KuraLocalState.self, from: data) else {
+            return false
+        }
+        createLocalBackupSnapshot(reason: isThai ? "ก่อนกู้คืนข้อมูล" : "Pre-restore")
+        self.state = decoded
+        saveLocal()
+        lastSyncMessage = isThai ? "กู้คืนข้อมูลสำรองสำเร็จแล้ว" : "Restored local backup"
+        return true
+    }
+
+    func deleteLocalBackup(_ meta: KuraLocalBackupMeta) {
+        try? FileManager.default.removeItem(at: backupsDirURL.appendingPathComponent(meta.filename))
+        localBackups.removeAll { $0.id == meta.id }
+        saveBackupIndex()
     }
 
     func pocketName(for id: String?) -> String {
@@ -292,7 +518,7 @@ final class KuraStore: ObservableObject {
 
     private func persistAndMaybePush() {
         saveLocal()
-        if hasCloudSync && hasHydratedFromCloud {
+        if hasCloudSync && hasHydratedFromCloud && !readOnlySheetSync {
             Task { await pushToGoogleSheet() }
         }
     }
@@ -941,7 +1167,7 @@ final class KuraStore: ObservableObject {
                 return nil
             }()
             guard let remote = remoteVersion else { return }
-            let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.6.1"
+            let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.7.0"
             if isVersion(remote, newerThan: current) {
                 self.availableAppUpdateVersion = remote
             } else {
@@ -999,6 +1225,7 @@ final class KuraStore: ObservableObject {
                 if self.startHidden {
                     mergedState.privacy = true
                 }
+                createLocalBackupSnapshot(reason: isThai ? "ก่อนซิงก์จาก Sheet" : "Pre-Sheet Pull")
                 self.state = mergedState
                 self.hasHydratedFromCloud = true
                 saveLocal()
@@ -1011,12 +1238,32 @@ final class KuraStore: ObservableObject {
     }
 
     func pushToGoogleSheet() async {
+        guard sheetSyncEnabled else {
+            lastSyncMessage = isThai ? "ปิดการซิงก์ Google Sheet อยู่" : "Google Sheet sync is disabled"
+            return
+        }
+        guard !readOnlySheetSync else {
+            lastSyncMessage = isThai ? "โหมดอ่านอย่างเดียวเปิดอยู่ — บันทึกเฉพาะในเครื่องเพื่อความปลอดภัย" : "Read-Only Test Mode active — saved locally only"
+            return
+        }
         let base = gasURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !base.isEmpty, let url = URL(string: base) else { return }
         guard hasHydratedFromCloud, !rawCloudState.isEmpty else {
             lastSyncMessage = isThai ? "กรุณากด 'ดึงจาก Sheet' ก่อนส่งข้อมูลขึ้นทุกครั้ง" : "Please Pull from Sheet before pushing"
             return
         }
+        // Push Sanity Check Guard: never allow accidental wipe of pockets or >80% tx loss
+        let remotePocketsCount = (rawCloudState["pockets"] as? [Any])?.count ?? 0
+        let remoteTxsCount = (rawCloudState["txs"] as? [Any])?.count ?? 0
+        if remotePocketsCount > 0 && state.pockets.isEmpty {
+            lastSyncMessage = isThai ? "ระบบป้องกันทำงาน: หยุดการส่งเพราะไม่พบข้อมูลกระเป๋าในเครื่อง" : "Safety Guard: Blocked push with empty pockets"
+            return
+        }
+        if remoteTxsCount >= 20 && Double(state.txs.count) < Double(remoteTxsCount) * 0.2 {
+            lastSyncMessage = isThai ? "ระบบป้องกันทำงาน: จำนวนรายการลดลงผิดปกติ จึงยังไม่เขียนทับ Sheet" : "Safety Guard: Blocked push due to sudden tx drop"
+            return
+        }
+        createLocalBackupSnapshot(reason: isThai ? "ก่อนส่งขึ้น Sheet" : "Pre-Sheet Push")
         isSyncing = true
         defer { isSyncing = false }
 

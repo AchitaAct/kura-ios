@@ -52,7 +52,7 @@ struct PocketDetailSheet: View {
                                 } label: {
                                     Image(systemName: (pocket.hidden ?? false) ? "eye.slash.fill" : "eye.fill")
                                         .font(.subheadline)
-                                        .foregroundStyle((pocket.hidden ?? false) ? store.accentColor : .secondary)
+                                        .foregroundStyle((pocket.hidden ?? false) ? store.accentColor : Color.secondary)
                                         .frame(width: 34, height: 34)
                                         .kuraLiquidCircle(interactive: true)
                                 }

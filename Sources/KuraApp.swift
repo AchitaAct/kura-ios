@@ -23,7 +23,7 @@ struct KuraApp: App {
                 }
             }
             .preferredColorScheme(store.preferredColorScheme)
-            .dynamicTypeSize(store.fontScaleLarge ? .large : .medium)
+            .fontDesign(store.fontDesign)
             .tint(store.accentColor)
         }
     }

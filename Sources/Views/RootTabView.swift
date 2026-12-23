@@ -8,6 +8,23 @@ struct RootTabView: View {
     @State private var quickLogType: KuraTxType? = nil
     @State private var showSplitIncome: Bool = false
 
+    @State private var homePopTrigger: Int = 0
+    @State private var settingsPopTrigger: Int = 0
+
+    private var tabSelectionBinding: Binding<Int> {
+        Binding(
+            get: { selectedTab },
+            set: { newTab in
+                if newTab == selectedTab {
+                    if newTab == 0 { homePopTrigger += 1 }
+                    if newTab == 4 { settingsPopTrigger += 1 }
+                } else {
+                    selectedTab = newTab
+                }
+            }
+        )
+    }
+
     private func navigateToPlan(section: Int) {
         planSection = section
         withAnimation(.easeInOut(duration: 0.2)) {
@@ -17,8 +34,9 @@ struct RootTabView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: $selectedTab) {
+            TabView(selection: tabSelectionBinding) {
                 OverviewView(
+                    popToTopTrigger: homePopTrigger,
                     onOpenQuickLog: { type in quickLogType = type },
                     onOpenSplitIncome: { showSplitIncome = true },
                     onNavigatePlan: { sec in navigateToPlan(section: sec) },
@@ -51,7 +69,7 @@ struct RootTabView: View {
                         Label(store.isThai ? "วางแผน" : "Plan", systemImage: "doc.text.fill")
                     }
 
-                SettingsView()
+                SettingsView(popToRootTrigger: settingsPopTrigger)
                     .tag(4)
                     .tabItem {
                         Label(store.isThai ? "ตั้งค่า" : "Settings", systemImage: "gearshape.fill")
@@ -95,7 +113,7 @@ struct RootTabView: View {
         .sheet(item: $quickLogType) { txType in
             QuickLogSheet(initialType: txType)
                 .environmentObject(store)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showSplitIncome) {

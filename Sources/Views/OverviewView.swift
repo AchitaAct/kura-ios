@@ -4,6 +4,7 @@ struct OverviewView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
+    var popToTopTrigger: Int = 0
     var onOpenQuickLog: (KuraTxType) -> Void
     var onOpenSplitIncome: () -> Void
     var onNavigatePlan: (Int) -> Void
@@ -18,6 +19,7 @@ struct OverviewView: View {
     @State private var editingTx: KuraTransaction? = nil
 
     @State private var showHiddenPockets: Bool = false
+    @State private var activeStackPocketId: String? = nil
     @State private var billsDrawerExpanded: Bool = false
     @State private var debtsDrawerExpanded: Bool = false
     @State private var payingBill: KuraBill? = nil
@@ -53,6 +55,14 @@ struct OverviewView: View {
 
     private var hiddenPocketsCount: Int {
         store.state.pockets.filter { $0.hidden ?? false }.count
+    }
+
+    private var pocketViewIcon: String {
+        switch store.pocketViewStyle {
+        case "stack": return "square.stack.fill"
+        case "list": return "list.bullet"
+        default: return "rectangle.split.3x1"
+        }
     }
 
     private var filteredTxs: [KuraTransaction] {
@@ -97,25 +107,33 @@ struct OverviewView: View {
                     onPrimaryAction: { onOpenQuickLog(.expense) }
                 )
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        heroBalanceCard
-                        quickActionRow
-                        if !store.state.presets.isEmpty {
-                            quickPresetsRow
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 16) {
+                            Color.clear.frame(height: 0).id("home_top_anchor")
+                            groundedEditorialHero
+                            quickActionRow
+                            if !store.state.presets.isEmpty {
+                                quickPresetsRow
+                            }
+                            pocketsSection
+                            expandableBillsDrawer
+                            expandableDebtsDrawer
+                            activitySection
                         }
-                        pocketsGridSection
-                        expandableBillsDrawer
-                        expandableDebtsDrawer
-                        activitySection
+                        .padding(.horizontal, 16)
+                        .padding(.top, 2)
+                        .padding(.bottom, 32)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
-                }
-                .refreshable {
-                    if store.hasCloudSync {
-                        await store.pullFromGoogleSheet()
+                    .onChange(of: popToTopTrigger) { _, _ in
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            proxy.scrollTo("home_top_anchor", anchor: .top)
+                        }
+                    }
+                    .refreshable {
+                        if store.hasCloudSync {
+                            await store.pullFromGoogleSheet()
+                        }
                     }
                 }
             }
@@ -129,10 +147,14 @@ struct OverviewView: View {
         .sheet(isPresented: $showAddPocket) {
             PocketEditorSheet()
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $editingPocket) { pocket in
             PocketEditorSheet(editing: pocket)
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: Binding(
             get: { selectedPocketSheetId != nil },
@@ -141,15 +163,21 @@ struct OverviewView: View {
             if let pid = selectedPocketSheetId {
                 PocketDetailSheet(pocketId: pid)
                     .environmentObject(store)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
         }
         .sheet(item: $editingTx) { tx in
             QuickLogSheet(editing: tx)
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showQuickPresetEditor) {
             QuickPresetManagerSheet()
                 .environmentObject(store)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
         .confirmationDialog(
             store.isThai ? "ยืนยันการจ่ายบิล" : "Confirm Bill Payment",
@@ -166,11 +194,11 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: - 1. Hero Balance Card (Liquid Glass)
+    // MARK: - 1. Grounded Editorial Balance Header (Style 3 — No Floating Black Slab)
 
-    private var heroBalanceCard: some View {
+    private var groundedEditorialHero: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Top Month Nav + ดูสรุป
+            // Month selector + ดูสรุป
             HStack {
                 HStack(spacing: 6) {
                     Button {
@@ -180,6 +208,7 @@ struct OverviewView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
                             .frame(width: 26, height: 26)
                             .kuraLiquidCircle(interactive: true)
                     }
@@ -187,6 +216,7 @@ struct OverviewView: View {
 
                     Text(KuraDateHelper.monthDisplay(selectedMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
                         .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
 
                     Button {
@@ -211,30 +241,27 @@ struct OverviewView: View {
                 Button {
                     onNavigateSummary()
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         Text(store.isThai ? "ดูสรุป" : "Summary")
                             .font(.caption.weight(.semibold))
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.bold))
                     }
                     .foregroundStyle(store.accentColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .kuraLiquidCapsule(tint: store.accentColor.opacity(0.14), interactive: true)
                 }
                 .buttonStyle(.plain)
             }
 
-            // Total Balance (Double-tap to hide)
-            VStack(alignment: .leading, spacing: 2) {
+            // Grounded Total Balance directly on Washi / Charcoal canvas (double-tap to hide)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(isCurrentMonth
                      ? (store.isThai ? "ยอดเงินคงเหลือรวม" : "Total Balance")
                      : (store.isThai ? "ยอดคงเหลือสิ้นเดือน" : "End-of-Month Balance"))
-                    .font(.caption)
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
 
                 Text(KuraDateHelper.formatMoney(displayedBalance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .font(.system(size: 38, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(.primary)
                     .contentTransition(.numericText())
@@ -246,17 +273,17 @@ struct OverviewView: View {
                 }
             }
 
-            // Income / Expense Row
+            // Clean inline Income / Expense strip + Safe-to-Spend trigger
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.down.left")
-                        .font(.caption2.weight(.bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.green)
-                        .frame(width: 22, height: 22)
-                        .background(Color.green.opacity(0.16), in: Circle())
+                        .frame(width: 20, height: 20)
+                        .background(Color.green.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
                         Text(store.isThai ? "รายรับ" : "Income")
-                            .font(.caption2)
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
                         Text(KuraDateHelper.formatMoney(monthIncome, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                             .font(.caption.weight(.bold))
@@ -265,19 +292,19 @@ struct OverviewView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .kuraLiquidGlass(cornerRadius: 14, tint: Color.green.opacity(0.06), interactive: false)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .kuraCardGlass(cornerRadius: 14)
 
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.up.right")
-                        .font(.caption2.weight(.bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.red)
-                        .frame(width: 22, height: 22)
-                        .background(Color.red.opacity(0.16), in: Circle())
+                        .frame(width: 20, height: 20)
+                        .background(Color.red.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
                         Text(store.isThai ? "รายจ่าย" : "Expense")
-                            .font(.caption2)
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
                         Text(KuraDateHelper.formatMoney(monthExpense, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                             .font(.caption.weight(.bold))
@@ -286,12 +313,12 @@ struct OverviewView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .kuraLiquidGlass(cornerRadius: 14, tint: Color.red.opacity(0.06), interactive: false)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .kuraCardGlass(cornerRadius: 14)
             }
 
-            // Tappable Safe-to-Spend Pill -> opens 5-mode settings sheet
+            // Tappable Safe-to-Spend Bar
             Button {
                 showSafeToSpendSheet = true
             } label: {
@@ -321,17 +348,16 @@ struct OverviewView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .kuraLiquidCapsule(tint: store.accentColor.opacity(0.10), interactive: true)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 10)
+                .kuraCardGlass(cornerRadius: 14)
             }
             .buttonStyle(.plain)
         }
-        .padding(16)
-        .kuraCardGlass(cornerRadius: 26, tint: store.accentColor.opacity(0.06))
+        .padding(.top, 4)
     }
 
-    // MARK: - 2. Action Buttons & Quick Presets
+    // MARK: - 2. Quick Actions & Presets
 
     private var quickActionRow: some View {
         HStack(spacing: 8) {
@@ -347,7 +373,7 @@ struct OverviewView: View {
                 }
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
+                .padding(.vertical, 10)
                 .kuraLiquidCapsule(interactive: true)
             }
             .buttonStyle(.plain)
@@ -364,7 +390,7 @@ struct OverviewView: View {
                 }
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
+                .padding(.vertical, 10)
                 .kuraLiquidCapsule(interactive: true)
             }
             .buttonStyle(.plain)
@@ -376,13 +402,13 @@ struct OverviewView: View {
                     Image(systemName: "bolt.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(store.accentColor)
-                    Text(store.isThai ? "ตั้งค่าด่วน" : "Presets")
+                    Text(store.isThai ? "ปุ่มลัด" : "Presets")
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
                 }
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 11)
+                .padding(.vertical, 10)
                 .kuraLiquidCapsule(interactive: true)
             }
             .buttonStyle(.plain)
@@ -409,8 +435,8 @@ struct OverviewView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .kuraLiquidCapsule(interactive: true)
+                        .padding(.vertical, 7)
+                        .kuraCardGlass(cornerRadius: 99)
                     }
                     .buttonStyle(.plain)
                 }
@@ -418,16 +444,17 @@ struct OverviewView: View {
         }
     }
 
-    // MARK: - 3. 3-Column Glowing-Rim Liquid Glass Pockets Grid
+    // MARK: - 3. Pockets Section with Icon-Only 3-View Switcher (Horizontal Kyoto Spine / Apple Wallet Stack / Bank List)
 
-    private var pocketsGridSection: some View {
+    private var pocketsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(store.isThai ? "กระเป๋าเงิน" : "Pockets")
                     .font(.headline)
                 Text("(\(displayedPockets.count))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
                 Spacer()
 
                 if hiddenPocketsCount > 0 {
@@ -436,113 +463,294 @@ struct OverviewView: View {
                             showHiddenPockets.toggle()
                         }
                     } label: {
-                        Label(
-                            showHiddenPockets
-                                ? (store.isThai ? "ซ่อนที่ปิดไว้" : "Hide")
-                                : (store.isThai ? "ที่ซ่อน (\(hiddenPocketsCount))" : "Hidden (\(hiddenPocketsCount))"),
-                            systemImage: showHiddenPockets ? "eye.slash" : "eye"
-                        )
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                        .kuraLiquidCapsule(interactive: true)
+                        Image(systemName: showHiddenPockets ? "eye.slash" : "eye")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(showHiddenPockets ? store.accentColor : Color.secondary)
+                            .frame(width: 30, height: 30)
+                            .kuraLiquidCircle(interactive: true)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(store.isThai ? "แสดงกระเป๋าที่ซ่อน" : "Toggle hidden pockets")
                 }
+
+                // Icon-only View Switcher (No text label)
+                Menu {
+                    Button {
+                        withAnimation(.snappy) { store.pocketViewStyle = "horizontal" }
+                    } label: {
+                        Label(store.isThai ? "การ์ดแนวนอน" : "Horizontal Cards", systemImage: "rectangle.split.3x1")
+                    }
+                    Button {
+                        withAnimation(.snappy) { store.pocketViewStyle = "stack" }
+                    } label: {
+                        Label(store.isThai ? "ปึกบัตรซ้อน" : "Wallet Stack", systemImage: "square.stack.fill")
+                    }
+                    Button {
+                        withAnimation(.snappy) { store.pocketViewStyle = "list" }
+                    } label: {
+                        Label(store.isThai ? "แถวรายการ" : "Bank Rows", systemImage: "list.bullet")
+                    }
+                } label: {
+                    Image(systemName: pocketViewIcon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 30, height: 30)
+                        .kuraLiquidCircle(interactive: true)
+                }
+                .accessibilityLabel(store.isThai ? "สลับมุมมองกระเป๋าเงิน" : "Switch pocket layout")
 
                 Button {
                     showAddPocket = true
                 } label: {
-                    Label(store.isThai ? "เพิ่ม" : "Add", systemImage: "plus")
+                    Image(systemName: "plus")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(store.accentColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .kuraLiquidCapsule(tint: store.accentColor.opacity(0.14), interactive: true)
+                        .frame(width: 30, height: 30)
+                        .kuraLiquidCircle(tint: store.accentColor.opacity(0.12), interactive: true)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(store.isThai ? "เพิ่มกระเป๋าเงิน" : "Add pocket")
             }
 
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 9), count: 3)
-            LazyVGrid(columns: columns, spacing: 9) {
+            if displayedPockets.isEmpty {
+                Text(store.isThai ? "ยังไม่มีกระเป๋าเงิน กด + เพื่อสร้าง" : "No pockets yet. Tap + to create one.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .kuraCardGlass(cornerRadius: 18)
+            } else {
+                switch store.pocketViewStyle {
+                case "stack":
+                    pocketWalletStackView
+                case "list":
+                    pocketBankListView
+                default:
+                    pocketHorizontalSpineView
+                }
+            }
+        }
+    }
+
+    // View A: Horizontal Kyoto Notebook-Spine Cards (Style 1 — clean top color strip, zero orphan cards)
+    private var pocketHorizontalSpineView: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 11) {
                 ForEach(displayedPockets) { pocket in
-                    pocketGridCard(pocket)
+                    let pColor = Color(hex: pocket.color)
+                    let pct = store.totalBalance > 0 ? max(0, min(100, Int((pocket.balance / store.totalBalance) * 100))) : 0
+                    let isHidden = pocket.hidden ?? false
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Top Kyoto Notebook Color Spine
+                        Rectangle()
+                            .fill(pColor)
+                            .frame(height: 4)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(pColor)
+                                    .frame(width: 28, height: 28)
+                                    .background(pColor.opacity(0.14), in: Circle())
+                                Spacer()
+                                Button {
+                                    editingPocket = pocket
+                                } label: {
+                                    Image(systemName: "ellipsis")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Text(pocket.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+
+                            Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                .font(.system(size: 16, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+
+                            HStack {
+                                Text("\(pct)%")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(pColor)
+                                Spacer()
+                                if let goal = pocket.goalTarget, goal > 0 {
+                                    let gPct = min(100, Int((pocket.balance / goal) * 100))
+                                    Text("\(gPct)%")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(width: 146)
+                    .background(KuraPalette.card(for: scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 0.85)
+                    )
+                    .shadow(color: scheme == .dark ? Color.clear : Color.black.opacity(0.04), radius: 6, y: 2)
+                    .opacity(isHidden ? 0.58 : 1.0)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .onTapGesture {
+                        selectedPocketSheetId = pocket.id
+                    }
                 }
             }
+            .padding(.vertical, 2)
         }
     }
 
-    private func pocketGridCard(_ pocket: KuraPocket) -> some View {
-        let pColor = Color(hex: pocket.color)
-        let pct = store.totalBalance > 0 ? max(0, min(100, Int((pocket.balance / store.totalBalance) * 100))) : 0
-        let isHidden = pocket.hidden ?? false
-
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(pColor)
-                    .frame(width: 24, height: 24)
-                    .background(pColor.opacity(0.18), in: Circle())
-
-                Spacer(minLength: 2)
-
-                Button {
-                    store.togglePocketHidden(id: pocket.id)
-                } label: {
-                    Image(systemName: isHidden ? "eye.slash" : "eye")
-                        .font(.system(size: 10))
-                        .foregroundStyle(isHidden ? store.accentColor : Color.secondary.opacity(0.75))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    editingPocket = pocket
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
+    // View B: Interactive Apple Wallet Card Stack (Style 3 — tap any card to pop forward, tap front card for detail)
+    private var pocketWalletStackView: some View {
+        let pockets = displayedPockets
+        let frontId = activeStackPocketId ?? pockets.first?.id
+        let ordered: [KuraPocket] = {
+            var arr = pockets.filter { $0.id != frontId }
+            if let front = pockets.first(where: { $0.id == frontId }) {
+                arr.append(front)
             }
+            return arr
+        }()
+        let cardHeight: CGFloat = 104
+        let stepOffset: CGFloat = 40
+        let totalHeight = cardHeight + CGFloat(max(0, ordered.count - 1)) * stepOffset
 
-            Text(pocket.name)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+        return ZStack(alignment: .top) {
+            ForEach(Array(ordered.enumerated()), id: \.element.id) { idx, pocket in
+                let isFront = (idx == ordered.count - 1)
+                let pColor = Color(hex: pocket.color)
+                let pct = store.totalBalance > 0 ? max(0, min(100, Int((pocket.balance / store.totalBalance) * 100))) : 0
 
-            Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                .font(.system(size: 13, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(pocket.balance < 0 ? .red : .primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                VStack(alignment: .leading, spacing: 0) {
+                    Rectangle()
+                        .fill(pColor)
+                        .frame(height: 5)
 
-            HStack {
-                Text("\(pct)%")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(pColor)
-                Spacer()
-                if isHidden {
-                    Text(store.isThai ? "ซ่อน" : "Hidden")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(pColor)
+                            .frame(width: 32, height: 32)
+                            .background(pColor.opacity(0.14), in: Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pocket.name)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isFront {
+                                Text(store.isThai ? "แตะอีกครั้งเพื่อดูรายละเอียด · \(pct)% ของยอดรวม" : "Tap again for details · \(pct)% of total")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(.system(size: isFront ? 18 : 15, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 12)
+
+                    Spacer(minLength: 0)
+                }
+                .frame(height: cardHeight)
+                .frame(maxWidth: .infinity)
+                .background(KuraPalette.card(for: scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(isFront ? pColor.opacity(0.45) : KuraPalette.hairline(for: scheme), lineWidth: isFront ? 1.2 : 0.85)
+                )
+                .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.08), radius: isFront ? 10 : 4, y: isFront ? 4 : -1)
+                .offset(y: CGFloat(idx) * stepOffset)
+                .zIndex(Double(idx))
+                .onTapGesture {
+                    if isFront {
+                        selectedPocketSheetId = pocket.id
+                    } else {
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                            activeStackPocketId = pocket.id
+                        }
+                    }
                 }
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .kuraCardGlass(cornerRadius: 18, tint: pColor.opacity(0.08), interactive: true, borderColor: pColor.opacity(0.55))
-        .shadow(color: pColor.opacity(scheme == .dark ? 0.22 : 0.10), radius: 7, y: 2)
-        .opacity(isHidden ? 0.62 : 1.0)
-        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .onTapGesture {
-            selectedPocketSheetId = pocket.id
-        }
+        .frame(height: totalHeight)
     }
 
-    // MARK: - 4. Expandable Home Drawers (Bills & Debts)
+    // View C: Clean Bank-Style Rows
+    private var pocketBankListView: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(displayedPockets.enumerated()), id: \.element.id) { idx, pocket in
+                let pColor = Color(hex: pocket.color)
+                let pct = store.totalBalance > 0 ? max(0, min(100, Int((pocket.balance / store.totalBalance) * 100))) : 0
+
+                Button {
+                    selectedPocketSheetId = pocket.id
+                } label: {
+                    HStack(spacing: 12) {
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(pColor)
+                            .frame(width: 4, height: 30)
+
+                        Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(pColor)
+                            .frame(width: 30, height: 30)
+                            .background(pColor.opacity(0.14), in: Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pocket.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text("\(pct)%")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(.subheadline.weight(.bold))
+                            .monospacedDigit()
+                            .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if idx < displayedPockets.count - 1 {
+                    Divider().padding(.leading, 56)
+                }
+            }
+        }
+        .kuraCardGlass(cornerRadius: 18)
+    }
+
+    // MARK: - 4. Expandable Home Drawers (Accurate Bills & Separated Debts)
 
     private var expandableBillsDrawer: some View {
         VStack(spacing: 0) {
@@ -555,8 +763,8 @@ struct OverviewView: View {
                     Image(systemName: "doc.text.fill")
                         .font(.subheadline)
                         .foregroundStyle(.orange)
-                        .frame(width: 30, height: 30)
-                        .background(Color.orange.opacity(0.16), in: Circle())
+                        .frame(width: 32, height: 32)
+                        .background(Color.orange.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "บิลที่รอตัดรอบนี้" : "Upcoming Bills This Month")
                             .font(.subheadline.weight(.semibold))
@@ -634,11 +842,15 @@ struct OverviewView: View {
                 .padding(.vertical, 6)
             }
         }
-        .kuraCardGlass(cornerRadius: 20)
+        .kuraCardGlass(cornerRadius: 18)
     }
 
     private var expandableDebtsDrawer: some View {
+        let owedTotal = store.debtsOwedTotal
+        let instTotal = store.debtsInstallmentTotal
+        let recvTotal = store.debtsReceivableTotal
         let activeDebts = store.state.debts.filter { !$0.isSettled }
+
         return VStack(spacing: 0) {
             Button {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -648,24 +860,33 @@ struct OverviewView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "arrow.left.arrow.right.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(store.debtsNetSummary >= 0 ? .green : .red)
-                        .frame(width: 30, height: 30)
-                        .background((store.debtsNetSummary >= 0 ? Color.green : Color.red).opacity(0.16), in: Circle())
+                        .foregroundStyle(owedTotal > 0 ? Color.red : Color.green)
+                        .frame(width: 32, height: 32)
+                        .background((owedTotal > 0 ? Color.red : Color.green).opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.isThai ? "หนี้ค้างชำระ & รอรับคืน" : "Active Debts & Receivables")
+                        Text(store.isThai ? "หนี้ที่เราค้าง & ผ่อนชำระ" : "Debts & Installments")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        Text(store.isThai
-                             ? "\(store.activeDebtsCount) รายการที่ยังเปิดอยู่"
-                             : "\(store.activeDebtsCount) active items")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            if instTotal > 0 {
+                                Text((store.isThai ? "ผ่อนชำระ " : "Installments ") + KuraDateHelper.formatMoney(instTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            }
+                            if recvTotal > 0 {
+                                Text((store.isThai ? "· รอรับคืน " : "· Receivable ") + KuraDateHelper.formatMoney(recvTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            }
+                            if instTotal == 0 && recvTotal == 0 {
+                                Text(store.isThai ? "\(activeDebts.count) รายการที่ยังเปิดอยู่" : "\(activeDebts.count) active items")
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     }
                     Spacer()
-                    Text((store.debtsNetSummary >= 0 ? "+" : "") + KuraDateHelper.formatMoney(store.debtsNetSummary, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                    Text(KuraDateHelper.formatMoney(owedTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                         .font(.subheadline.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(store.debtsNetSummary >= 0 ? .green : .red)
+                        .foregroundStyle(owedTotal > 0 ? Color.red : Color.green)
                     Image(systemName: debtsDrawerExpanded ? "chevron.up" : "chevron.down")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -677,25 +898,48 @@ struct OverviewView: View {
 
             if debtsDrawerExpanded {
                 Divider().padding(.horizontal, 14)
-                VStack(spacing: 8) {
+                VStack(spacing: 10) {
+                    // Clean 3-bucket summary pills
+                    HStack(spacing: 6) {
+                        debtBucketPill(
+                            title: store.isThai ? "หนี้ที่เราค้าง" : "Owed",
+                            amount: owedTotal,
+                            color: .red
+                        )
+                        debtBucketPill(
+                            title: store.isThai ? "ผ่อนชำระ" : "Installment",
+                            amount: instTotal,
+                            color: .orange
+                        )
+                        debtBucketPill(
+                            title: store.isThai ? "คนอื่นติดเรา" : "Receivable",
+                            amount: recvTotal,
+                            color: .green
+                        )
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 4)
+
                     if activeDebts.isEmpty {
                         Text(store.isThai ? "ไม่มีหนี้สินค้างชำระ" : "No active debts")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 6)
                     } else {
-                        ForEach(activeDebts.prefix(5)) { debt in
+                        ForEach(activeDebts.prefix(6)) { debt in
+                            let badgeColor: Color = debt.isInstallment ? .orange : (debt.direction == "owed" ? .green : .red)
+                            let badgeLabel: String = debt.isInstallment
+                                ? (store.isThai ? "ผ่อนชำระ" : "Installment")
+                                : (debt.direction == "owed" ? (store.isThai ? "คนอื่นติดเรา" : "Receivable") : (store.isThai ? "หนี้ที่เราค้าง" : "Owed"))
                             HStack(spacing: 10) {
                                 Circle()
-                                    .fill(debt.direction == "owed" ? Color.green : Color.red)
-                                    .frame(width: 8, height: 8)
+                                    .fill(badgeColor)
+                                    .frame(width: 7, height: 7)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(debt.name)
                                         .font(.caption.weight(.semibold))
                                         .lineLimit(1)
-                                    Text(debt.direction == "owed"
-                                         ? (store.isThai ? "รอรับคืน" : "Receivable")
-                                         : (store.isThai ? "หนี้ค้างจ่าย" : "Owe"))
+                                    Text(badgeLabel)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -703,10 +947,10 @@ struct OverviewView: View {
                                 Text(KuraDateHelper.formatMoney(debt.remaining, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                                     .font(.caption.weight(.bold))
                                     .monospacedDigit()
-                                    .foregroundStyle(debt.direction == "owed" ? .green : .red)
+                                    .foregroundStyle(badgeColor)
                             }
                             .padding(.horizontal, 14)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 2)
                         }
                     }
 
@@ -723,10 +967,29 @@ struct OverviewView: View {
                 .padding(.vertical, 6)
             }
         }
-        .kuraCardGlass(cornerRadius: 20)
+        .kuraCardGlass(cornerRadius: 18)
     }
 
-    // MARK: - 5. Activity Section (List | Calendar, Search, Filters, Inline Edit/Delete)
+    private func debtBucketPill(title: String, amount: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(KuraDateHelper.formatMoney(amount, hideDecimals: true, masked: store.state.privacy))
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(color.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    // MARK: - 5. Activity Section (Native iOS 26 Segmented Picker: List | Calendar)
 
     private var activitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -734,25 +997,27 @@ struct OverviewView: View {
                 Text(store.isThai ? "ความเคลื่อนไหว" : "Activity")
                     .font(.headline)
                 Spacer()
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showAllTxs.toggle()
+                if activityMode == 0 {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showAllTxs.toggle()
+                        }
+                    } label: {
+                        Text(showAllTxs
+                             ? (store.isThai ? "เฉพาะเดือนนี้" : "This Month")
+                             : (store.isThai ? "ดูทั้งหมด" : "View All"))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(store.accentColor)
                     }
-                } label: {
-                    Text(showAllTxs
-                         ? (store.isThai ? "เฉพาะเดือนนี้" : "This Month")
-                         : (store.isThai ? "ดูทั้งหมด" : "View All"))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(store.accentColor)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             KuraSegmentedPill(
                 selection: $activityMode,
                 items: [
-                    (0, store.isThai ? "รายการ" : "List", "list.bullet"),
-                    (1, store.isThai ? "ปฏิทิน" : "Calendar", "calendar")
+                    (0, store.isThai ? "รายการ" : "List", nil),
+                    (1, store.isThai ? "ปฏิทิน" : "Calendar", nil)
                 ]
             )
 
@@ -780,7 +1045,7 @@ struct OverviewView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .kuraLiquidCapsule(interactive: false)
+                    .kuraCardGlass(cornerRadius: 14)
 
                     Menu {
                         Button(store.isThai ? "ทุกกระเป๋า" : "All Pockets") { filterPocketId = "all" }
@@ -794,14 +1059,14 @@ struct OverviewView: View {
                                 .lineLimit(1)
                         }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(filterPocketId == "all" ? .primary : store.accentColor)
+                        .foregroundStyle(filterPocketId == "all" ? Color.primary : store.accentColor)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .kuraLiquidCapsule(interactive: true)
+                        .kuraCardGlass(cornerRadius: 14)
                     }
                 }
 
-                // #Tag filter chips
+                // Clean filtered #Tag chips
                 if !store.allHashtags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -812,10 +1077,15 @@ struct OverviewView: View {
                                 } label: {
                                     Text(tag)
                                         .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(active ? .white : .secondary)
+                                        .foregroundStyle(active ? Color.white : Color.secondary)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .kuraLiquidCapsule(tint: active ? store.accentColor : nil, interactive: true)
+                                        .background(
+                                            Capsule().fill(active ? store.accentColor : KuraPalette.card(for: scheme))
+                                        )
+                                        .overlay(
+                                            Capsule().strokeBorder(active ? Color.clear : KuraPalette.hairline(for: scheme), lineWidth: 0.85)
+                                        )
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -829,7 +1099,7 @@ struct OverviewView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(24)
-                        .kuraCardGlass(cornerRadius: 20)
+                        .kuraCardGlass(cornerRadius: 18)
                 } else {
                     ForEach(groupedByDate, id: \.date) { group in
                         VStack(alignment: .leading, spacing: 6) {
@@ -842,11 +1112,11 @@ struct OverviewView: View {
                                 ForEach(Array(group.txs.enumerated()), id: \.element.id) { idx, tx in
                                     transactionRow(tx)
                                     if idx < group.txs.count - 1 {
-                                        Divider().padding(.leading, 52)
+                                        Divider().padding(.leading, 54)
                                     }
                                 }
                             }
-                            .kuraCardGlass(cornerRadius: 20)
+                            .kuraCardGlass(cornerRadius: 18)
                         }
                     }
                 }
@@ -870,7 +1140,7 @@ struct OverviewView: View {
             } label: {
                 HStack(spacing: 10) {
                     Circle()
-                        .fill(iconColor.opacity(0.16))
+                        .fill(iconColor.opacity(0.14))
                         .frame(width: 34, height: 34)
                         .overlay(
                             Image(systemName: iconName)
@@ -903,13 +1173,12 @@ struct OverviewView: View {
                     Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                         .font(.subheadline.weight(.bold))
                         .monospacedDigit()
-                        .foregroundStyle(isInc ? .green : (isTrf ? .blue : .primary))
+                        .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            // Inline Pencil & Trash (exact Kura Web v4 interaction)
             Button {
                 editingTx = tx
             } label: {
@@ -925,7 +1194,7 @@ struct OverviewView: View {
             } label: {
                 Image(systemName: "trash")
                     .font(.caption)
-                    .foregroundStyle(.red.opacity(0.8))
+                    .foregroundStyle(Color.red.opacity(0.8))
                     .frame(width: 26, height: 26)
             }
             .buttonStyle(.plain)
@@ -935,7 +1204,7 @@ struct OverviewView: View {
     }
 }
 
-/// Quick Preset Manager Sheet (opened from `ตั้งค่าด่วน` on Home or Settings).
+/// Quick Preset Manager Sheet (opened from `ปุ่มลัด` on Home or Settings).
 struct QuickPresetManagerSheet: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.dismiss) private var dismiss
@@ -1001,10 +1270,12 @@ struct QuickPresetManagerSheet: View {
             .sheet(isPresented: $showAddForm) {
                 QuickPresetEditorForm()
                     .environmentObject(store)
+                    .presentationDetents([.large])
             }
             .sheet(item: $editingPreset) { pr in
                 QuickPresetEditorForm(editing: pr)
                     .environmentObject(store)
+                    .presentationDetents([.large])
             }
         }
     }

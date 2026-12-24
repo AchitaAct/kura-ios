@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,10 +78,13 @@ jobs:
               shutil.copy2(ic, "docs/icon.png")
           PYEOF
 
-      - name: Install XcodeGen & Generate
+      - name: Install XcodeGen & Generate 
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          brew install xcodegen
-          xcodegen generate
+         gh release download --repo yonaskolb/XcodeGen -p xcodegen.zip -D /tmp
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          /tmp/xcodegen/xcodegen/bin/xcodegen generate
 
       - name: Build Unsigned Kura.ipa
         run: |

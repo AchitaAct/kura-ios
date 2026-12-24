@@ -88,7 +88,8 @@ final class KuraStore: ObservableObject {
     init() {
         self.gasURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.gasPIN = UserDefaults.standard.string(forKey: "kura_gas_pin") ?? ""
-        self.googleOAuthClientID = UserDefaults.standard.string(forKey: "kura_google_oauth_client_id") ?? ""
+        let savedClientID = UserDefaults.standard.string(forKey: "kura_google_oauth_client_id") ?? ""
+        self.googleOAuthClientID = savedClientID.isEmpty ? "649348467159-244r67pl19ke4plt5c3afmvepd4j00fp.apps.googleusercontent.com" : savedClientID
         let savedURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "system"
         self.billNotificationsEnabled = UserDefaults.standard.bool(forKey: "kura_bill_notifs")

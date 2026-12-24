@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AuthenticationServices
+import CryptoKit
 
 struct SettingsView: View {
     @EnvironmentObject private var store: KuraStore
@@ -27,6 +28,7 @@ struct SettingsView: View {
     @State private var importText: String = ""
     @State private var importFeedback: String = ""
     @State private var copiedFeedback: String = ""
+    @State private var googleAuthStatus: String = ""
     @State private var pendingRestoreMeta: KuraLocalBackupMeta? = nil
 
     var body: some View {
@@ -169,7 +171,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.7.3 (Build 14)")
+                            Text("Kura Native iOS v0.7.4 (Build 15)")
                                 .font(store.appFont(size: 14, weight: .bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
                                 .font(store.appFont(size: 11, weight: .regular))
@@ -355,24 +357,32 @@ struct SettingsView: View {
                 } else {
                     Button {
                         let cid = store.googleOAuthClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !cid.isEmpty {
-                            KuraGoogleOAuthLauncher.shared.startSignIn(clientID: cid) { result in
-                                DispatchQueue.main.async {
-                                    switch result {
-                                    case .success(let info):
-                                        store.signInAccount(provider: "google", displayName: info.name, email: info.email)
-                                    case .failure:
-                                        signInProvider = "google"
-                                        showAccountSignInSheet = true
+                        let activeCID = cid.isEmpty ? "649348467159-244r67pl19ke4plt5c3afmvepd4j00fp.apps.googleusercontent.com" : cid
+                        googleAuthStatus = store.isThai ? "กำลังเปิดหน้าเข้าสู่ระบบ Google..." : "Opening Google Sign-In..."
+                        KuraGoogleOAuthLauncher.shared.startSignIn(clientID: activeCID) { result in
+                            DispatchQueue.main.async {
+                                switch result {
+                                case .success(let info):
+                                    googleAuthStatus = ""
+                                    store.signInAccount(provider: "google", displayName: info.name, email: info.email)
+                                case .failure(let err):
+                                    let nsErr = err as NSError
+                                    if nsErr.domain == ASWebAuthenticationSessionErrorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                                        googleAuthStatus = ""
+                                    } else {
+                                        googleAuthStatus = err.localizedDescription
                                     }
                                 }
                             }
-                        } else {
-                            signInProvider = "google"
-                            showAccountSignInSheet = true
                         }
                     } label: {
                         Label(store.isThai ? "เข้าสู่ระบบด้วย Google" : "Continue with Google", systemImage: "g.circle.fill")
+                    }
+
+                    if !googleAuthStatus.isEmpty {
+                        Text(googleAuthStatus)
+                            .font(store.appFont(size: 12, weight: .regular))
+                            .foregroundStyle(Color.secondary)
                     }
 
                     Button {
@@ -848,36 +858,113 @@ final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationCo
         return scenes.first?.windows.first ?? ASPresentationAnchor()
     }
 
+    private func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    private func generateCodeVerifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return base64URLEncode(Data(bytes))
+    }
+
+    private func codeChallenge(for verifier: String) -> String {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return base64URLEncode(Data(digest))
+    }
+
     func startSignIn(clientID: String, completion: @escaping (Result<OAuthResult, Error>) -> Void) {
         let reversed = clientID.split(separator: ".").reversed().joined(separator: ".")
         let redirectURI = "\(reversed):/oauthredirect"
+        let verifier = generateCodeVerifier()
+        let challenge = codeChallenge(for: verifier)
+
         var comps = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
         comps.queryItems = [
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "code_challenge", value: challenge),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "prompt", value: "select_account")
         ]
         guard let authURL = comps.url else {
             completion(.failure(NSError(domain: "KuraOAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid Google OAuth Client ID"])))
             return
         }
+
         let session = ASWebAuthenticationSession(url: authURL, callbackURLScheme: reversed) { callbackURL, error in
             self.activeSession = nil
             if let error {
                 completion(.failure(error))
                 return
             }
-            guard callbackURL != nil else {
-                completion(.failure(NSError(domain: "KuraOAuth", code: -2, userInfo: [NSLocalizedDescriptionKey: "Cancelled"])))
+            guard let callbackURL,
+                  let cbComps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
+                  let code = cbComps.queryItems?.first(where: { $0.name == "code" })?.value,
+                  !code.isEmpty else {
+                completion(.failure(NSError(domain: "KuraOAuth", code: -2, userInfo: [NSLocalizedDescriptionKey: "Missing authorization code from Google"])))
                 return
             }
-            completion(.success(OAuthResult(name: "Google Account", email: "google-oauth@connected")))
+
+            // Exchange authorization code + PKCE verifier for access_token
+            self.exchangeCodeForUserInfo(code: code, clientID: clientID, redirectURI: redirectURI, verifier: verifier, completion: completion)
         }
         session.presentationContextProvider = self
         session.prefersEphemeralWebBrowserSession = false
         self.activeSession = session
         session.start()
+    }
+
+    private func exchangeCodeForUserInfo(code: String, clientID: String, redirectURI: String, verifier: String, completion: @escaping (Result<OAuthResult, Error>) -> Void) {
+        guard let tokenURL = URL(string: "https://oauth2.googleapis.com/token") else { return }
+        var req = URLRequest(url: tokenURL)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var bodyComps = URLComponents()
+        bodyComps.queryItems = [
+            URLQueryItem(name: "code", value: code),
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "code_verifier", value: verifier),
+            URLQueryItem(name: "grant_type", value: "authorization_code")
+        ]
+        req.httpBody = bodyComps.percentEncodedQuery?.data(using: .utf8)
+
+        URLSession.shared.dataTask(with: req) { data, _, err in
+            if let err {
+                completion(.failure(err))
+                return
+            }
+            guard let data,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let accessToken = json["access_token"] as? String, !accessToken.isEmpty else {
+                let errMsg = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["error_description"] as? String ?? "Failed to exchange Google token"
+                completion(.failure(NSError(domain: "KuraOAuth", code: -3, userInfo: [NSLocalizedDescriptionKey: errMsg])))
+                return
+            }
+
+            // Fetch real Google user profile (name + email)
+            var infoReq = URLRequest(url: URL(string: "https://www.googleapis.com/oauth2/v3/userinfo")!)
+            infoReq.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            URLSession.shared.dataTask(with: infoReq) { uData, _, uErr in
+                if let uErr {
+                    completion(.failure(uErr))
+                    return
+                }
+                if let uData,
+                   let uJson = try? JSONSerialization.jsonObject(with: uData) as? [String: Any] {
+                    let email = (uJson["email"] as? String) ?? "google-user@gmail.com"
+                    let name = (uJson["name"] as? String) ?? (email.components(separatedBy: "@").first ?? "Google User")
+                    completion(.success(OAuthResult(name: name, email: email)))
+                } else {
+                    completion(.success(OAuthResult(name: "Google User", email: "google-account@gmail.com")))
+                }
+            }.resume()
+        }.resume()
     }
 }

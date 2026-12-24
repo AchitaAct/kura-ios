@@ -64,7 +64,7 @@ struct CalendarOverviewSection: View {
                     }
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.subheadline.weight(.semibold))
+                        .font(store.appFont(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
                         .kuraLiquidCircle(interactive: true)
@@ -74,7 +74,7 @@ struct CalendarOverviewSection: View {
                 Spacer()
 
                 Text(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                    .font(.subheadline.weight(.bold))
+                    .font(store.appFont(size: 14, weight: .bold))
 
                 if !isViewingToday {
                     Button {
@@ -84,7 +84,7 @@ struct CalendarOverviewSection: View {
                         }
                     } label: {
                         Text(store.isThai ? "วันนี้" : "Today")
-                            .font(.caption2.weight(.bold))
+                            .font(store.appFont(size: 11, weight: .bold))
                             .foregroundStyle(store.accentColor)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -102,7 +102,7 @@ struct CalendarOverviewSection: View {
                     }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.subheadline.weight(.semibold))
+                        .font(store.appFont(size: 14, weight: .semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 32, height: 32)
                         .kuraLiquidCircle(interactive: true)
@@ -115,7 +115,7 @@ struct CalendarOverviewSection: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
                 ForEach(headers, id: \.self) { wd in
                     Text(wd)
-                        .font(.caption2.weight(.semibold))
+                        .font(store.appFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
 
@@ -183,7 +183,7 @@ struct CalendarOverviewSection: View {
                     Text(store.isThai ? "วันนี้" : "Today")
                 }
             }
-            .font(.caption2)
+            .font(store.appFont(size: 11, weight: .regular))
             .foregroundStyle(.secondary)
 
             Divider()
@@ -195,7 +195,7 @@ struct CalendarOverviewSection: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text((store.isThai ? "วันที่ " : "Day ") + "\(selectedDay) · \(KuraDateHelper.monthDisplay(displayMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))")
-                        .font(.caption.weight(.bold))
+                        .font(store.appFont(size: 12, weight: .bold))
                         .foregroundStyle(.secondary)
                     if displayMonthKey == todayMonthKey && selectedDay == todayDay {
                         Text(store.isThai ? "วันนี้" : "Today")
@@ -211,13 +211,13 @@ struct CalendarOverviewSection: View {
                     ForEach(dayBills) { bill in
                         HStack {
                             Image(systemName: "bell.badge.fill")
-                                .font(.caption)
+                                .font(store.appFont(size: 12, weight: .regular))
                                 .foregroundStyle(.orange)
                             Text(bill.name)
-                                .font(.caption.weight(.semibold))
+                                .font(store.appFont(size: 12, weight: .semibold))
                             Spacer()
                             Text(KuraDateHelper.formatMoney(bill.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.caption.weight(.bold))
+                                .font(store.appFont(size: 12, weight: .bold))
                                 .monospacedDigit()
                                 .foregroundStyle(.orange)
                         }
@@ -227,7 +227,7 @@ struct CalendarOverviewSection: View {
 
                 if dayTxs.isEmpty && dayBills.isEmpty {
                     Text(store.isThai ? "ไม่มีรายการในวันนี้" : "No activity on this day")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(dayTxs) { tx in
@@ -239,12 +239,12 @@ struct CalendarOverviewSection: View {
                                     .fill(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.red))
                                     .frame(width: 7, height: 7)
                                 Text(tx.title)
-                                    .font(.subheadline)
+                                    .font(store.appFont(size: 14, weight: .regular))
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.primary))
                             }

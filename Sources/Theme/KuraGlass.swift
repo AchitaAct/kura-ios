@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum KuraPalette {
     static let accent = Color(hex: "#EA580C")
@@ -418,17 +419,13 @@ extension View {
     func kuraLiquidCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                if interactive {
-                    self.glassEffect(.regular.tint(tint).interactive(), in: Capsule())
-                } else {
-                    self.glassEffect(.regular.tint(tint), in: Capsule())
-                }
+                self
+                    .glassEffect(.regular.tint(tint), in: Capsule())
+                    .contentShape(Capsule())
             } else {
-                if interactive {
-                    self.glassEffect(.regular.interactive(), in: Capsule())
-                } else {
-                    self.glassEffect(.regular, in: Capsule())
-                }
+                self
+                    .glassEffect(.regular, in: Capsule())
+                    .contentShape(Capsule())
             }
         } else {
             self
@@ -436,6 +433,7 @@ extension View {
                 .overlay(
                     Capsule().strokeBorder(Color.white.opacity(0.26), lineWidth: 1)
                 )
+                .contentShape(Capsule())
         }
     }
 
@@ -443,17 +441,13 @@ extension View {
     func kuraLiquidCircle(tint: Color? = nil, interactive: Bool = true) -> some View {
         if #available(iOS 26.0, *) {
             if let tint {
-                if interactive {
-                    self.glassEffect(.regular.tint(tint).interactive(), in: Circle())
-                } else {
-                    self.glassEffect(.regular.tint(tint), in: Circle())
-                }
+                self
+                    .glassEffect(.regular.tint(tint), in: Circle())
+                    .contentShape(Circle())
             } else {
-                if interactive {
-                    self.glassEffect(.regular.interactive(), in: Circle())
-                } else {
-                    self.glassEffect(.regular, in: Circle())
-                }
+                self
+                    .glassEffect(.regular, in: Circle())
+                    .contentShape(Circle())
             }
         } else {
             self
@@ -461,6 +455,7 @@ extension View {
                 .overlay(
                     Circle().strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
                 )
+                .contentShape(Circle())
         }
     }
 
@@ -603,6 +598,7 @@ struct KuraSafeToSpendSheet: View {
                             selection: $targetDate,
                             displayedComponents: .date
                         )
+                        .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
                     }
                 }
 
@@ -639,7 +635,7 @@ struct KuraSafeToSpendSheet: View {
                             } label: {
                                 HStack {
                                     Image(systemName: isIncluded ? "checkmark.circle.fill" : "circle")
-                                        .foregroundStyle(isIncluded ? Color(hex: p.color) : .secondary)
+                                        .foregroundStyle(isIncluded ? Color(hex: p.color) : Color.secondary)
                                     Text(p.name)
                                         .foregroundStyle(.primary)
                                     Spacer()
@@ -655,6 +651,8 @@ struct KuraSafeToSpendSheet: View {
                     Text(store.isThai ? "กระเป๋าที่นำมาคำนวณ (ไม่เลือก = ทุกกระเป๋าทั่วไป)" : "Included Pockets (none = all non-goal)")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
             .navigationTitle(store.isThai ? "ตั้งค่าใช้ได้ปลอดภัย" : "Safe-to-Spend Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -748,7 +746,9 @@ func kuraSFSymbol(for icon: String?, pocketName: String? = nil) -> String {
 }
 
 
-/// 3D vertical flip-up balance text: smoothly flips up along the X-axis into •••••• when privacy is enabled.
+/// Staggered Per-Character 3D Split-Flap Privacy Text:
+/// Flips each character up one-by-one along the X-axis into • dots when hidden,
+/// and flips them back down one-by-one when revealed.
 struct KuraFlipPrivacyText: View {
     let text: String
     let isHidden: Bool
@@ -756,32 +756,39 @@ struct KuraFlipPrivacyText: View {
     var color: Color = .primary
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Text(text)
-                .font(font)
-                .monospacedDigit()
-                .foregroundStyle(color)
-                .rotation3DEffect(
-                    .degrees(isHidden ? 90 : 0),
-                    axis: (x: 1, y: 0, z: 0),
-                    anchor: .center,
-                    perspective: 0.55
-                )
-                .opacity(isHidden ? 0 : 1)
+        let chars = Array(text)
+        HStack(spacing: 0) {
+            ForEach(Array(chars.enumerated()), id: \.offset) { idx, ch in
+                let delay = Double(idx) * 0.032
+                let maskedGlyph: String = (ch == "," || ch == "." || ch == " ") ? String(ch) : "•"
+                ZStack {
+                    Text(String(ch))
+                        .font(font)
+                        .monospacedDigit()
+                        .foregroundStyle(color)
+                        .rotation3DEffect(
+                            .degrees(isHidden ? 90 : 0),
+                            axis: (x: 1, y: 0, z: 0),
+                            anchor: .center,
+                            perspective: 0.55
+                        )
+                        .opacity(isHidden ? 0 : 1)
 
-            Text("••••••")
-                .font(font)
-                .tracking(3)
-                .foregroundStyle(color.opacity(0.85))
-                .rotation3DEffect(
-                    .degrees(isHidden ? 0 : -90),
-                    axis: (x: 1, y: 0, z: 0),
-                    anchor: .center,
-                    perspective: 0.55
-                )
-                .opacity(isHidden ? 1 : 0)
+                    Text(maskedGlyph)
+                        .font(font)
+                        .monospacedDigit()
+                        .foregroundStyle(color.opacity(0.82))
+                        .rotation3DEffect(
+                            .degrees(isHidden ? 0 : -90),
+                            axis: (x: 1, y: 0, z: 0),
+                            anchor: .center,
+                            perspective: 0.55
+                        )
+                        .opacity(isHidden ? 1 : 0)
+                }
+                .animation(.spring(response: 0.34, dampingFraction: 0.78).delay(delay), value: isHidden)
+            }
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: isHidden)
     }
 }
 
@@ -794,6 +801,7 @@ struct TagManagerSheet: View {
     @State private var newName: String = ""
     @State private var selectedColorHex: String = "#EA580C"
     @State private var editingTag: KuraCustomTag? = nil
+    @State private var pendingDeleteTag: KuraCustomTag? = nil
 
     var body: some View {
         NavigationStack {
@@ -829,11 +837,13 @@ struct TagManagerSheet: View {
                                 } label: {
                                     Circle()
                                         .fill(Color(hex: hex))
-                                        .frame(width: 28, height: 28)
+                                        .frame(width: 30, height: 30)
                                         .overlay(
                                             Circle()
                                                 .strokeBorder(Color.white, lineWidth: selectedColorHex.uppercased() == hex.uppercased() ? 2.8 : 0)
                                         )
+                                        .frame(width: 38, height: 38)
+                                        .contentShape(Circle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -847,17 +857,21 @@ struct TagManagerSheet: View {
                                 } label: {
                                     Text(store.isThai ? "ยกเลิกแก้ไข" : "Cancel")
                                         .font(store.appFont(size: 13, weight: .semibold))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(Color.secondary)
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 10)
-                                        .kuraLiquidCapsule(interactive: true)
+                                        .padding(.vertical, 11)
+                                        .background(KuraPalette.canvas(for: scheme), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 1))
+                                        .contentShape(Capsule())
                                 }
                                 .buttonStyle(.plain)
                             }
 
+                            let isTagInputEmpty = newName.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "").isEmpty
                             Button {
-                                let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
                                 guard !clean.isEmpty else { return }
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 if let ed = editingTag {
                                     store.updateCustomTag(id: ed.id, name: clean, colorHex: selectedColorHex)
                                     editingTag = nil
@@ -870,13 +884,14 @@ struct TagManagerSheet: View {
                                      ? (store.isThai ? "+ เพิ่มแท็ก" : "+ Add Tag")
                                      : (store.isThai ? "บันทึกการแก้ไข" : "Save Tag"))
                                     .font(store.appFont(size: 14, weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.white)
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
-                                    .kuraLiquidCapsule(tint: Color(hex: selectedColorHex), interactive: true)
+                                    .padding(.vertical, 12)
+                                    .background(Color(hex: selectedColorHex).opacity(isTagInputEmpty ? 0.42 : 1.0), in: Capsule())
+                                    .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
-                            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(isTagInputEmpty)
                         }
                     }
                     .padding(16)
@@ -920,7 +935,7 @@ struct TagManagerSheet: View {
                                         .buttonStyle(.plain)
 
                                         Button(role: .destructive) {
-                                            store.deleteCustomTag(id: tag.id)
+                                            pendingDeleteTag = tag
                                         } label: {
                                             Image(systemName: "trash")
                                                 .font(.system(size: 14, weight: .semibold))
@@ -950,6 +965,20 @@ struct TagManagerSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isThai ? "เสร็จสิ้น" : "Done") { dismiss() }
+                }
+            }
+            .alert(
+                store.isThai ? "ยืนยันลบแท็ก?" : "Delete Tag?",
+                isPresented: Binding(get: { pendingDeleteTag != nil }, set: { if !$0 { pendingDeleteTag = nil } })
+            ) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteTag = nil }
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let t = pendingDeleteTag { store.deleteCustomTag(id: t.id) }
+                    pendingDeleteTag = nil
+                }
+            } message: {
+                if let t = pendingDeleteTag {
+                    Text(store.isThai ? "ต้องการลบแท็ก \(t.hashtag) ใช่หรือไม่?" : "Delete tag \(t.hashtag)?")
                 }
             }
         }

@@ -16,6 +16,7 @@ struct GoalsView: View {
 
     @State private var showAddPortfolio: Bool = false
     @State private var editingPortfolio: KuraPortfolioItem? = nil
+    @State private var pendingDeletePortfolio: KuraPortfolioItem? = nil
 
     private var goalPockets: [KuraPocket] {
         store.state.pockets.filter { ($0.goalTarget ?? 0) > 0 || $0.role == "goal" }
@@ -178,6 +179,20 @@ struct GoalsView: View {
             PortfolioEditorSheet()
                 .environmentObject(store)
         }
+        .alert(
+            store.isThai ? "ยืนยันลบรายการลงทุน?" : "Delete Investment?",
+            isPresented: Binding(get: { pendingDeletePortfolio != nil }, set: { if !$0 { pendingDeletePortfolio = nil } })
+        ) {
+            Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeletePortfolio = nil }
+            Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                if let p = pendingDeletePortfolio { store.deletePortfolioItem(id: p.id) }
+                pendingDeletePortfolio = nil
+            }
+        } message: {
+            if let p = pendingDeletePortfolio {
+                Text(store.isThai ? "ต้องการลบ \(p.symbol) ยอด \(KuraDateHelper.formatMoney(p.cost, hideDecimals: store.state.hideDecimals, masked: false)) ใช่หรือไม่?" : "Delete \(p.symbol)?")
+            }
+        }
         .sheet(item: $editingPortfolio) { item in
             PortfolioEditorSheet(editing: item)
                 .environmentObject(store)
@@ -202,13 +217,13 @@ struct GoalsView: View {
             if goalFilter != "goal" && (!budgetPockets.isEmpty || !standaloneBudgets.isEmpty) {
                 HStack(spacing: 8) {
                     Text(store.isThai ? "แสดงงบแบบ:" : "Budget view:")
-                        .font(.caption2.weight(.semibold))
+                        .font(store.appFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Button {
                         budgetDisplayMode = "spent"
                     } label: {
                         Text(store.isThai ? "ดูยอดที่ใช้ไป" : "Spent")
-                            .font(.caption2.weight(.semibold))
+                            .font(store.appFont(size: 11, weight: .semibold))
                             .foregroundStyle(budgetDisplayMode == "spent" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -220,7 +235,7 @@ struct GoalsView: View {
                         budgetDisplayMode = "remaining"
                     } label: {
                         Text(store.isThai ? "ดูยอดคงเหลือจริง" : "Remaining")
-                            .font(.caption2.weight(.semibold))
+                            .font(store.appFont(size: 11, weight: .semibold))
                             .foregroundStyle(budgetDisplayMode == "remaining" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -236,9 +251,9 @@ struct GoalsView: View {
                         .font(.largeTitle)
                         .foregroundStyle(store.accentColor.opacity(0.7))
                     Text(store.isThai ? "ยังไม่มีเป้าหมายหรือวงเงินคุมงบ" : "No goals or budgets yet")
-                        .font(.subheadline.weight(.semibold))
+                        .font(store.appFont(size: 14, weight: .semibold))
                     Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือคุมงบรายจ่าย" : "Tap + Add to create a savings goal or budget")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -261,7 +276,7 @@ struct GoalsView: View {
             withAnimation(.easeInOut(duration: 0.18)) { goalFilter = id }
         } label: {
             Text(label)
-                .font(.caption.weight(.semibold))
+                .font(store.appFont(size: 12, weight: .semibold))
                 .foregroundStyle(active ? Color.white : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
@@ -300,7 +315,7 @@ struct GoalsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                         .foregroundStyle(pColor)
                         .frame(width: 36, height: 36)
                         .background(pColor.opacity(0.18), in: Circle())
@@ -308,7 +323,7 @@ struct GoalsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(pocket.name)
-                                .font(.subheadline.weight(.bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if isGoalReached {
@@ -332,28 +347,28 @@ struct GoalsView: View {
                              : (budgetDisplayMode == "spent"
                                 ? (store.isThai ? "คุมงบ · ใช้ไปแล้วเดือนนี้" : "Budget · Spent this month")
                                 : (store.isThai ? "คุมงบ · คงเหลือจริง" : "Budget · Remaining")))
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
                     Image(systemName: "pencil")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
 
                 HStack(alignment: .firstTextBaseline) {
                     Text(KuraDateHelper.formatMoney(displayPrimary, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.title3.weight(.bold))
+                        .font(store.appFont(size: 19, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(isOverBudget ? Color.red : Color.primary)
                     Text("/ " + KuraDateHelper.formatMoney(target, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(Int(ratio * 100))%")
-                        .font(.caption.weight(.bold))
+                        .font(store.appFont(size: 12, weight: .bold))
                         .foregroundStyle(isGoalReached ? Color.green : (isOverBudget ? Color.red : pColor))
                 }
 
@@ -386,7 +401,7 @@ struct GoalsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Image(systemName: kuraSFSymbol(for: nil, pocketName: budget.name))
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                         .foregroundStyle(bColor)
                         .frame(width: 36, height: 36)
                         .background(bColor.opacity(0.14), in: Circle())
@@ -394,7 +409,7 @@ struct GoalsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(budget.name)
-                                .font(.subheadline.weight(.bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if isOver {
@@ -409,28 +424,28 @@ struct GoalsView: View {
                         Text(store.isThai
                              ? "คุมงบ\(cycleLabel) · \(effectiveMode == "remaining" ? "คงเหลือ" : "ใช้ไปแล้ว")"
                              : "\(cycleLabel) Budget · \(effectiveMode == "remaining" ? "Remaining" : "Spent")")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
 
                     Spacer()
 
                     Image(systemName: "pencil")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
 
                 HStack(alignment: .firstTextBaseline) {
                     Text(KuraDateHelper.formatMoney(primaryVal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.title3.weight(.bold))
+                        .font(store.appFont(size: 19, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(isOver ? Color.red : Color.primary)
                     Text("/ " + KuraDateHelper.formatMoney(budget.limit, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Text("\(Int(ratio * 100))%")
-                        .font(.caption.weight(.bold))
+                        .font(store.appFont(size: 12, weight: .bold))
                         .foregroundStyle(isOver ? Color.red : bColor)
                 }
 
@@ -457,7 +472,7 @@ struct GoalsView: View {
                         withAnimation(.easeInOut(duration: 0.18)) { portfolioRange = code }
                     } label: {
                         Text(label)
-                            .font(.caption.weight(.bold))
+                            .font(store.appFont(size: 12, weight: .bold))
                             .foregroundStyle(active ? Color.white : Color.primary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -522,7 +537,7 @@ struct GoalsView: View {
             if cumulativePoints.count >= 2 {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(store.isThai ? "ยอดสะสมตามเวลา" : "Cumulative DCA")
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                     Chart(cumulativePoints) { pt in
                         AreaMark(
                             x: .value("Date", pt.date),
@@ -546,7 +561,7 @@ struct GoalsView: View {
             if !allocationSlices.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(store.isThai ? "สัดส่วนสินทรัพย์" : "Asset Allocation")
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                     HStack(spacing: 14) {
                         Chart(allocationSlices) { slice in
                             SectorMark(
@@ -564,10 +579,10 @@ struct GoalsView: View {
                             ForEach(allocationSlices.prefix(6)) { slice in
                                 HStack {
                                     Text(slice.symbol)
-                                        .font(.caption.weight(.bold))
+                                        .font(store.appFont(size: 12, weight: .bold))
                                     Spacer()
                                     Text(String(format: "%.1f%%", slice.pct))
-                                        .font(.caption2)
+                                        .font(store.appFont(size: 11, weight: .regular))
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -581,11 +596,11 @@ struct GoalsView: View {
             // DCA Records List with click-anywhere edit + inline pencil/trash
             VStack(alignment: .leading, spacing: 8) {
                 Text(store.isThai ? "ประวัติการลงทุน" : "DCA Records")
-                    .font(.headline)
+                    .font(store.appFont(size: 17, weight: .bold))
 
                 if filteredPortfolio.isEmpty {
                     Text(store.isThai ? "ยังไม่มีรายการลงทุน กด + เพิ่ม เพื่อเริ่มบันทึก" : "No DCA records yet")
-                        .font(.subheadline)
+                        .font(store.appFont(size: 14, weight: .regular))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(24)
@@ -599,7 +614,7 @@ struct GoalsView: View {
                                 } label: {
                                     HStack(spacing: 10) {
                                         Text(item.symbol)
-                                            .font(.caption.weight(.bold))
+                                            .font(store.appFont(size: 12, weight: .bold))
                                             .foregroundStyle(store.accentColor)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 6)
@@ -607,11 +622,11 @@ struct GoalsView: View {
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(item.name)
-                                                .font(.subheadline.weight(.semibold))
+                                                .font(store.appFont(size: 14, weight: .semibold))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
                                             Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((item.note?.isEmpty == false) ? " · \(item.note!)" : ""))
-                                                .font(.caption2)
+                                                .font(store.appFont(size: 11, weight: .regular))
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                         }
@@ -652,7 +667,7 @@ struct GoalsView: View {
                                 .buttonStyle(.plain)
 
                                 Button(role: .destructive) {
-                                    store.deletePortfolioItem(id: item.id)
+                                    pendingDeletePortfolio = item
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.system(size: 14, weight: .semibold))
@@ -689,6 +704,7 @@ struct PortfolioEditorSheet: View {
     @State private var currentValueText: String = ""
     @State private var date: Date = Date()
     @State private var note: String = ""
+    @State private var showDeleteConfirm: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -700,17 +716,26 @@ struct PortfolioEditorSheet: View {
                 TextField(store.isThai ? "มูลค่าปัจจุบัน (เว้นว่าง = เท่ากับต้นทุน)" : "Current market value (optional)", text: $currentValueText)
                     .keyboardType(.decimalPad)
                 DatePicker(store.isThai ? "วันที่ลงทุน" : "Date", selection: $date, displayedComponents: .date)
+                    .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
 
                 if let editing {
                     Section {
                         Button(role: .destructive) {
-                            store.deletePortfolioItem(id: editing.id)
-                            dismiss()
+                            showDeleteConfirm = true
                         } label: {
                             Label(store.isThai ? "ลบรายการนี้" : "Delete Record", systemImage: "trash")
                         }
                     }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
+            .alert(store.isThai ? "ยืนยันลบรายการลงทุน?" : "Delete Investment?", isPresented: $showDeleteConfirm) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let editing { store.deletePortfolioItem(id: editing.id) }
+                    dismiss()
                 }
             }
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มรายการลงทุน DCA" : "Add DCA Entry") : (store.isThai ? "แก้ไขรายการลงทุน" : "Edit DCA Entry"))
@@ -791,11 +816,11 @@ struct UnifiedGoalBudgetEditorSheet: View {
                         Toggle(isOn: $linkToPocket) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(store.isThai ? "เชื่อมกระเป๋าเงิน (แสดงบนหน้าหลัก)" : "Link to Pocket (Show on Home)")
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                 Text(linkToPocket
                                      ? (store.isThai ? "สร้างเป็นกระเป๋าเงินและแสดงบนหน้าภาพรวมด้วย" : "Creates a pocket shown on Home")
                                      : (store.isThai ? "ติดตามเฉพาะในหน้าเป้าหมาย ไม่รกหน้าหลัก" : "Tracked only inside Goals tab"))
-                                    .font(.caption2)
+                                    .font(store.appFont(size: 11, weight: .regular))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -849,6 +874,8 @@ struct UnifiedGoalBudgetEditorSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
             .navigationTitle(editingBudget == nil ? (store.isThai ? "เพิ่มเป้าหมาย / งบ" : "New Goal or Budget") : (store.isThai ? "แก้ไขงบประมาณ" : "Edit Budget"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

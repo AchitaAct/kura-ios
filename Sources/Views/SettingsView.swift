@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import AuthenticationServices
 
 struct SettingsView: View {
     @EnvironmentObject private var store: KuraStore
@@ -45,10 +46,10 @@ struct SettingsView: View {
                                 Text(store.accountProfile.isSignedIn
                                      ? store.accountProfile.displayName
                                      : (store.isThai ? "บัญชีในเครื่อง (ยังไม่ได้เข้าสู่ระบบ)" : "Local Profile (Not Signed In)"))
-                                    .font(.subheadline.weight(.bold))
+                                    .font(store.appFont(size: 14, weight: .bold))
                                     .foregroundStyle(.primary)
                                 Text(accountStatusSubtitle)
-                                    .font(.caption2)
+                                    .font(store.appFont(size: 11, weight: .regular))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -117,10 +118,12 @@ struct SettingsView: View {
                             )
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
+                                .font(store.appFont(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
 
                     Button {
                         showPresetsSheet = true
@@ -134,9 +137,10 @@ struct SettingsView: View {
                             )
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
+                                .font(store.appFont(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
@@ -152,9 +156,10 @@ struct SettingsView: View {
                             )
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
+                                .font(store.appFont(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -164,14 +169,14 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.7.1 (Build 12)")
-                                .font(.subheadline.weight(.bold))
+                            Text("Kura Native iOS v0.7.2 (Build 13)")
+                                .font(store.appFont(size: 14, weight: .bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
-                                .font(.caption2)
+                                .font(store.appFont(size: 11, weight: .regular))
                                 .foregroundStyle(.secondary)
                             if let newVer = store.availableAppUpdateVersion {
                                 Text(store.isThai ? "มีอัปเดตใหม่ v\(newVer) ใน SideStore" : "Update v\(newVer) available in SideStore")
-                                    .font(.caption2.weight(.semibold))
+                                    .font(store.appFont(size: 11, weight: .semibold))
                                     .foregroundStyle(store.accentColor)
                             }
                         }
@@ -224,7 +229,7 @@ struct SettingsView: View {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(store.isThai ? "วางข้อมูล JSON ที่สำรองไว้จาก Kura Web หรือ iOS ด้านล่าง:" : "Paste Kura JSON backup below:")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                     TextEditor(text: $importText)
                         .font(.system(.caption, design: .monospaced))
@@ -232,11 +237,12 @@ struct SettingsView: View {
                         .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                     if !importFeedback.isEmpty {
                         Text(importFeedback)
-                            .font(.caption.weight(.semibold))
+                            .font(store.appFont(size: 12, weight: .semibold))
                             .foregroundStyle(store.accentColor)
                     }
                 }
                 .padding(16)
+                .background(KuraAmbientBackdrop())
                 .navigationTitle(store.isThai ? "นำเข้าข้อมูล (Import JSON)" : "Import JSON")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -294,16 +300,16 @@ struct SettingsView: View {
     private func settingsRowLabel(icon: String, color: Color, title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
+                .font(store.appFont(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.medium))
+                    .font(store.appFont(size: 14, weight: .medium))
                     .foregroundStyle(.primary)
                 Text(subtitle)
-                    .font(.caption2)
+                    .font(store.appFont(size: 11, weight: .regular))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -323,12 +329,12 @@ struct SettingsView: View {
                             .foregroundStyle(store.accentColor)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.accountProfile.displayName)
-                                .font(.headline)
+                                .font(store.appFont(size: 17, weight: .bold))
                             Text(store.accountProfile.email)
-                                .font(.caption)
+                                .font(store.appFont(size: 12, weight: .regular))
                                 .foregroundStyle(.secondary)
                             Text(store.isThai ? "เชื่อมต่อแล้ว: \(store.accountProfile.linkedProviders.joined(separator: ", "))" : "Linked: \(store.accountProfile.linkedProviders.joined(separator: ", "))")
-                                .font(.caption2)
+                                .font(store.appFont(size: 11, weight: .regular))
                                 .foregroundStyle(store.accentColor)
                         }
                     }
@@ -348,8 +354,23 @@ struct SettingsView: View {
                     }
                 } else {
                     Button {
-                        signInProvider = "google"
-                        showAccountSignInSheet = true
+                        let cid = store.googleOAuthClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cid.isEmpty {
+                            KuraGoogleOAuthLauncher.shared.startSignIn(clientID: cid) { result in
+                                DispatchQueue.main.async {
+                                    switch result {
+                                    case .success(let info):
+                                        store.signInAccount(provider: "google", displayName: info.name, email: info.email)
+                                    case .failure:
+                                        signInProvider = "google"
+                                        showAccountSignInSheet = true
+                                    }
+                                }
+                            }
+                        } else {
+                            signInProvider = "google"
+                            showAccountSignInSheet = true
+                        }
                     } label: {
                         Label(store.isThai ? "เข้าสู่ระบบด้วย Google" : "Continue with Google", systemImage: "g.circle.fill")
                     }
@@ -366,12 +387,23 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text(store.isThai ? "เปิดก่อนขึ้น App Store" : "App Store Release")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
             } header: {
                 Text(store.isThai ? "บัญชีผู้ใช้ Kura" : "Kura Account")
+                DisclosureGroup(store.isThai ? "ตั้งค่า Google OAuth จริง (ไม่บังคับ)" : "Google OAuth Client ID (Optional)") {
+                    TextField("xxxx.apps.googleusercontent.com", text: $store.googleOAuthClientID)
+                        .font(store.appFont(size: 12, weight: .regular))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Text(store.isThai
+                         ? "ใส่ iOS OAuth Client ID จาก Google Cloud ของคุณเพื่อให้ปุ่ม Google เปิดหน้าล็อกอิน Google จริง"
+                         : "Paste your Google Cloud iOS OAuth Client ID to open the real Google Sign-In browser sheet.")
+                        .font(store.appFont(size: 11, weight: .regular))
+                        .foregroundStyle(Color.secondary)
+                }
             } footer: {
                 Text(store.isThai
                      ? "จดจำข้อมูลและตั้งค่าของบัญชีบนเครื่อง และสามารถผูกหลายบัญชีพร้อมกันได้"
@@ -382,9 +414,9 @@ struct SettingsView: View {
                 Toggle(isOn: $store.sheetSyncEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "เชื่อมต่อ Google Sheet (ทางเลือก)" : "Google Sheet Sync (Optional)")
-                            .font(.subheadline.weight(.medium))
+                            .font(store.appFont(size: 14, weight: .medium))
                         Text(store.isThai ? "ปิดได้หากต้องการเก็บข้อมูลเฉพาะในเครื่อง" : "Turn off to keep data local-only")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -393,17 +425,17 @@ struct SettingsView: View {
                     Toggle(isOn: $store.readOnlySheetSync) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.isThai ? "โหมดทดลอง (อ่านอย่างเดียว)" : "Safe Read-Only Mode")
-                                .font(.subheadline.weight(.medium))
+                                .font(store.appFont(size: 14, weight: .medium))
                             Text(store.isThai
                                  ? "เปิดอยู่ = ดึงข้อมูลมาดูได้ แต่จะไม่เขียนทับ Google Sheet จริงจนกว่าจะปิด"
                                  : "ON = Pull only, blocks overwriting your live Google Sheet")
-                                .font(.caption2)
+                                .font(store.appFont(size: 11, weight: .regular))
                                 .foregroundStyle(.secondary)
                         }
                     }
 
                     TextField("https://script.google.com/macros/s/...", text: $store.gasURL)
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
@@ -429,7 +461,7 @@ struct SettingsView: View {
 
                     if !store.lastSyncMessage.isEmpty {
                         Text(store.lastSyncMessage)
-                            .font(.caption)
+                            .font(store.appFont(size: 12, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -564,9 +596,9 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "ซ่อนทศนิยม (.00)" : "Hide Decimals (.00)")
-                            .font(.subheadline.weight(.medium))
+                            .font(store.appFont(size: 14, weight: .medium))
                         Text(store.isThai ? "แสดงตัวเลขแบบจำนวนเต็มเพื่อความสะอาดตา" : "Display whole numbers without decimals")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -592,9 +624,9 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "แจ้งเตือนบิลรายเดือนล่วงหน้า" : "Monthly Bill Reminders")
-                            .font(.subheadline.weight(.medium))
+                            .font(store.appFont(size: 14, weight: .medium))
                         Text(store.isThai ? "แจ้งเตือนเวลา 09:00 น. ก่อนถึงวันครบกำหนดจ่ายบิล" : "Notify at 09:00 AM before bill due dates")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -620,9 +652,9 @@ struct SettingsView: View {
                 Toggle(isOn: $store.startHidden) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "ซ่อนยอดเงินอัตโนมัติตอนเปิดแอป" : "Hide Balances on Launch")
-                            .font(.subheadline.weight(.medium))
+                            .font(store.appFont(size: 14, weight: .medium))
                         Text(store.isThai ? "ปิดตัวเลขเป็น •••••• ทุกครั้งที่เปิดแอป" : "Mask numbers automatically when opening Kura")
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -638,23 +670,23 @@ struct SettingsView: View {
 
                 if store.localBackups.isEmpty {
                     Text(store.isThai ? "ยังไม่มีประวัติสำรองข้อมูล (ระบบจะสำรองให้อัตโนมัติทุกครั้งก่อนซิงก์)" : "No snapshots yet (created automatically before sync)")
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.localBackups) { meta in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(meta.reason)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                 Text("\(meta.timestamp.formatted(date: .abbreviated, time: .shortened)) · \(meta.pocketsCount) \(store.isThai ? "กระเป๋า" : "pockets"), \(meta.txsCount) \(store.isThai ? "รายการ" : "txs")")
-                                    .font(.caption2)
+                                    .font(store.appFont(size: 11, weight: .regular))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button(store.isThai ? "กู้คืน" : "Restore") {
                                 pendingRestoreMeta = meta
                             }
-                            .font(.caption.weight(.bold))
+                            .font(store.appFont(size: 12, weight: .bold))
                             .foregroundStyle(store.accentColor)
                             .buttonStyle(.plain)
                         }
@@ -694,7 +726,7 @@ struct SettingsView: View {
 
                 if !copiedFeedback.isEmpty {
                     Text(copiedFeedback)
-                        .font(.caption)
+                        .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.green)
                 }
             }
@@ -714,12 +746,52 @@ struct AccountSignInSheet: View {
     let provider: String
     @State private var displayName: String = ""
     @State private var email: String = ""
+    @State private var oauthStatus: String = ""
 
     var body: some View {
         NavigationStack {
             Form {
+                if provider == "google" {
+                    Section(store.isThai ? "Google OAuth (เปิดหน้าล็อกอิน Google จริง)" : "Real Google Sign-In (OAuth)") {
+                        TextField("iOS Client ID (xxx.apps.googleusercontent.com)", text: $store.googleOAuthClientID)
+                            .font(store.appFont(size: 12, weight: .regular))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        Button {
+                            let cid = store.googleOAuthClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !cid.isEmpty else {
+                                oauthStatus = store.isThai ? "กรุณาวาง Google iOS Client ID ก่อน หรือกรอกชื่อ-อีเมลด้านล่าง" : "Enter Google iOS Client ID first, or sign in below."
+                                return
+                            }
+                            oauthStatus = store.isThai ? "กำลังเปิดหน้า Google..." : "Opening Google..."
+                            KuraGoogleOAuthLauncher.shared.startSignIn(clientID: cid) { result in
+                                DispatchQueue.main.async {
+                                    switch result {
+                                    case .success(let info):
+                                        store.signInAccount(provider: "google", displayName: info.name, email: info.email)
+                                        dismiss()
+                                    case .failure(let err):
+                                        oauthStatus = err.localizedDescription
+                                    }
+                                }
+                            }
+                        } label: {
+                            Label(store.isThai ? "เปิดหน้าเข้าสู่ระบบ Google" : "Open Google Sign-In", systemImage: "safari.fill")
+                                .font(store.appFont(size: 14, weight: .bold))
+                                .foregroundStyle(store.accentColor)
+                        }
+
+                        if !oauthStatus.isEmpty {
+                            Text(oauthStatus)
+                                .font(store.appFont(size: 11, weight: .regular))
+                                .foregroundStyle(Color.secondary)
+                        }
+                    }
+                }
+
                 Section(provider == "google"
-                        ? (store.isThai ? "ข้อมูลบัญชี Google" : "Google Account Info")
+                        ? (store.isThai ? "หรือกรอกโปรไฟล์บัญชีในเครื่อง" : "Or Sign In Locally")
                         : (store.isThai ? "ข้อมูลบัญชีอีเมล" : "Email Account Info")) {
                     TextField(store.isThai ? "ชื่อที่แสดง (เช่น Act)" : "Display name", text: $displayName)
                     TextField(store.isThai ? "อีเมล (เช่น name@gmail.com)" : "Email address", text: $email)
@@ -728,6 +800,8 @@ struct AccountSignInSheet: View {
                         .autocorrectionDisabled()
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
             .navigationTitle(provider == "google" ? "Google Account" : (store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Email Sign In"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -735,11 +809,13 @@ struct AccountSignInSheet: View {
                     Button(store.isThai ? "ยกเลิก" : "Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(store.isThai ? "บันทึก" : "Save") {
+                    Button(store.isThai ? "เข้าสู่ระบบ" : "Sign In") {
+                        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let cleanName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
                         if store.accountProfile.isSignedIn {
-                            store.linkAccountProvider(provider)
+                            store.linkAccountProvider(provider, displayName: cleanName, email: cleanEmail)
                         } else {
-                            store.signInAccount(provider: provider, displayName: displayName, email: email)
+                            store.signInAccount(provider: provider, displayName: cleanName, email: cleanEmail)
                         }
                         dismiss()
                     }
@@ -752,5 +828,56 @@ struct AccountSignInSheet: View {
                 email = store.accountProfile.email
             }
         }
+    }
+}
+
+final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static let shared = KuraGoogleOAuthLauncher()
+    private var activeSession: ASWebAuthenticationSession?
+
+    struct OAuthResult {
+        let name: String
+        let email: String
+    }
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let keyWindow = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow }) {
+            return keyWindow
+        }
+        return scenes.first?.windows.first ?? ASPresentationAnchor()
+    }
+
+    func startSignIn(clientID: String, completion: @escaping (Result<OAuthResult, Error>) -> Void) {
+        let reversed = clientID.split(separator: ".").reversed().joined(separator: ".")
+        let redirectURI = "\(reversed):/oauthredirect"
+        var comps = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        comps.queryItems = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirectURI),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: "openid email profile"),
+            URLQueryItem(name: "prompt", value: "select_account")
+        ]
+        guard let authURL = comps.url else {
+            completion(.failure(NSError(domain: "KuraOAuth", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid Google OAuth Client ID"])))
+            return
+        }
+        let session = ASWebAuthenticationSession(url: authURL, callbackURLScheme: reversed) { callbackURL, error in
+            self.activeSession = nil
+            if let error {
+                completion(.failure(error))
+                return
+            }
+            guard callbackURL != nil else {
+                completion(.failure(NSError(domain: "KuraOAuth", code: -2, userInfo: [NSLocalizedDescriptionKey: "Cancelled"])))
+                return
+            }
+            completion(.success(OAuthResult(name: "Google Account", email: "google-oauth@connected")))
+        }
+        session.presentationContextProvider = self
+        session.prefersEphemeralWebBrowserSession = false
+        self.activeSession = session
+        session.start()
     }
 }

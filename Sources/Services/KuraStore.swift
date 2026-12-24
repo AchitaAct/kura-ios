@@ -7,6 +7,9 @@ final class KuraStore: ObservableObject {
     @Published var gasURL: String {
         didSet { UserDefaults.standard.set(gasURL, forKey: "kura_gas_url") }
     }
+    @Published var googleOAuthClientID: String {
+        didSet { UserDefaults.standard.set(googleOAuthClientID, forKey: "kura_google_oauth_client_id") }
+    }
     @Published var gasPIN: String {
         didSet { UserDefaults.standard.set(gasPIN, forKey: "kura_gas_pin") }
     }
@@ -85,6 +88,7 @@ final class KuraStore: ObservableObject {
     init() {
         self.gasURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.gasPIN = UserDefaults.standard.string(forKey: "kura_gas_pin") ?? ""
+        self.googleOAuthClientID = UserDefaults.standard.string(forKey: "kura_google_oauth_client_id") ?? ""
         let savedURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "system"
         self.billNotificationsEnabled = UserDefaults.standard.bool(forKey: "kura_bill_notifs")
@@ -163,9 +167,11 @@ final class KuraStore: ObservableObject {
     }
 
     private func saveCustomTags() {
+        state.customTags = customTags
         if let data = try? JSONEncoder().encode(customTags) {
             UserDefaults.standard.set(data, forKey: "kura_custom_tags")
         }
+        persistAndMaybePush()
     }
 
     func addCustomTag(name: String, colorHex: String) {
@@ -219,10 +225,17 @@ final class KuraStore: ObservableObject {
         )
     }
 
-    func linkAccountProvider(_ provider: String) {
+    func linkAccountProvider(_ provider: String, displayName: String? = nil, email: String? = nil) {
         if !accountProfile.linkedProviders.contains(provider) {
             accountProfile.linkedProviders.append(provider)
         }
+        if let dn = displayName?.trimmingCharacters(in: .whitespacesAndNewlines), !dn.isEmpty {
+            accountProfile.displayName = dn
+        }
+        if let em = email?.trimmingCharacters(in: .whitespacesAndNewlines), !em.isEmpty {
+            accountProfile.email = em
+        }
+        accountProfile.isSignedIn = true
     }
 
     func signOutAccount() {
@@ -968,11 +981,29 @@ final class KuraStore: ObservableObject {
         }
     }
 
-    func resetMonthlyBills() {
-        for idx in state.bills.indices where !state.bills[idx].isYearly {
-            state.bills[idx].lastPaidMonth = nil
+    func resetBills(scope: String) {
+        for idx in state.bills.indices {
+            let bill = state.bills[idx]
+            let matches: Bool
+            switch scope {
+            case "monthly":
+                matches = !bill.isYearly && !bill.isOtherCycle
+            case "yearly":
+                matches = bill.isYearly
+            case "other":
+                matches = bill.isOtherCycle
+            default:
+                matches = true
+            }
+            if matches {
+                state.bills[idx].lastPaidMonth = nil
+            }
         }
         persistAndMaybePush()
+    }
+
+    func resetMonthlyBills() {
+        resetBills(scope: "monthly")
     }
 
     func deleteBill(id: String) {
@@ -1292,6 +1323,14 @@ final class KuraStore: ObservableObject {
                 let stateData = try JSONSerialization.data(withJSONObject: remoteState)
                 let decoded = try JSONDecoder().decode(KuraLocalState.self, from: stateData)
                 var mergedState = decoded
+                if !decoded.customTags.isEmpty {
+                    self.customTags = decoded.customTags
+                    if let data = try? JSONEncoder().encode(decoded.customTags) {
+                        UserDefaults.standard.set(data, forKey: "kura_custom_tags")
+                    }
+                } else if !self.customTags.isEmpty {
+                    mergedState.customTags = self.customTags
+                }
                 if self.startHidden {
                     mergedState.privacy = true
                 }

@@ -81,10 +81,10 @@ struct RootTabView: View {
             if store.lastDeletedTx != nil {
                 HStack(spacing: 12) {
                     Image(systemName: "trash.slash.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(store.appFont(size: 14, weight: .semibold))
                         .foregroundStyle(store.accentColor)
                     Text(store.undoMessage)
-                        .font(.caption.weight(.semibold))
+                        .font(store.appFont(size: 12, weight: .semibold))
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Button {
@@ -93,7 +93,7 @@ struct RootTabView: View {
                         }
                     } label: {
                         Text(store.isThai ? "เลิกทำ" : "Undo")
-                            .font(.caption.weight(.bold))
+                            .font(store.appFont(size: 12, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)

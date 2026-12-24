@@ -242,6 +242,37 @@ struct KuraBill: Identifiable, Codable, Hashable {
         return !isYearly && !low.contains("month") && !low.contains("รายเดือน") && !low.isEmpty
     }
 
+    var cycleGroup: String {
+        if isYearly { return "yearly" }
+        if isOtherCycle { return "other" }
+        return "monthly"
+    }
+
+    func cycleDisplayLabel(isThai: Bool) -> String {
+        let raw = (cycle ?? "monthly").trimmingCharacters(in: .whitespacesAndNewlines)
+        let low = raw.lowercased()
+        if isYearly { return isThai ? "รายปี" : "Yearly" }
+        if low.isEmpty || low == "monthly" || low.contains("รายเดือน") {
+            return isThai ? "รายเดือน" : "Monthly"
+        }
+        if low == "weekly" || low.contains("สัปดาห์") {
+            return low.contains("2") || low == "biweekly"
+                ? (isThai ? "ทุก 2 สัปดาห์" : "Biweekly")
+                : (isThai ? "รายสัปดาห์" : "Weekly")
+        }
+        if low == "biweekly" { return isThai ? "ทุก 2 สัปดาห์" : "Biweekly" }
+        if low == "quarterly" || low.contains("ไตรมาส") || low.contains("3 เดือน") {
+            return isThai ? "รายไตรมาส" : "Quarterly"
+        }
+        if low == "semiannual" || low.contains("6 เดือน") {
+            return isThai ? "ราย 6 เดือน" : "Semi-Annual"
+        }
+        if low == "other" || low == "custom" {
+            return isThai ? "รอบอื่นๆ" : "Other"
+        }
+        return raw
+    }
+
     init(id: String, name: String, amount: Double, dueDay: Int, dueText: String? = nil, cycle: String? = "monthly", pocketId: String? = nil, lastPaidMonth: String? = nil, color: String? = nil, note: String? = nil) {
         self.id = id
         self.name = name
@@ -598,11 +629,12 @@ struct KuraLocalState: Codable {
     var portfolio: [KuraPortfolioItem] = []
     var splitRules: [KuraSplitRule] = []
     var debts: [KuraDebt] = []
+    var customTags: [KuraCustomTag] = []
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case lang, dark, hideDecimals, privacy, pockets, txs, presets, goals, budgets, budgetItems, bills, shopping, purchaseHistory, portfolio, dcas, splitRules, debts
+        case lang, dark, hideDecimals, privacy, pockets, txs, presets, goals, budgets, budgetItems, bills, shopping, purchaseHistory, portfolio, dcas, splitRules, debts, customTags
     }
 
     init(from decoder: Decoder) throws {
@@ -626,6 +658,7 @@ struct KuraLocalState: Codable {
         self.portfolio = !pf.isEmpty ? pf : dc
         self.splitRules = (try? c.decode([KuraSplitRule].self, forKey: .splitRules)) ?? []
         self.debts = (try? c.decode([KuraDebt].self, forKey: .debts)) ?? []
+        self.customTags = (try? c.decode([KuraCustomTag].self, forKey: .customTags)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -645,6 +678,7 @@ struct KuraLocalState: Codable {
         try c.encode(portfolio, forKey: .portfolio)
         try c.encode(splitRules, forKey: .splitRules)
         try c.encode(debts, forKey: .debts)
+        try c.encode(customTags, forKey: .customTags)
     }
 }
 

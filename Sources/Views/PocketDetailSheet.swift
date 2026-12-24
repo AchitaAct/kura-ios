@@ -9,6 +9,7 @@ struct PocketDetailSheet: View {
     @State private var showEditPocket: Bool = false
     @State private var showQuickLogForPocket: Bool = false
     @State private var editingTx: KuraTransaction? = nil
+    @State private var pendingDeleteTx: KuraTransaction? = nil
     @State private var showDeleteConfirm: Bool = false
     @State private var showHistoryList: Bool = true
 
@@ -41,9 +42,9 @@ struct PocketDetailSheet: View {
                                     .background(pColor.opacity(0.18), in: Circle())
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(pocket.name)
-                                        .font(.title3.weight(.bold))
+                                        .font(store.appFont(size: 19, weight: .bold))
                                     Text(roleLabel(pocket))
-                                        .font(.caption)
+                                        .font(store.appFont(size: 12, weight: .regular))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -51,7 +52,7 @@ struct PocketDetailSheet: View {
                                     store.togglePocketHidden(id: pocket.id)
                                 } label: {
                                     Image(systemName: (pocket.hidden ?? false) ? "eye.slash.fill" : "eye.fill")
-                                        .font(.subheadline)
+                                        .font(store.appFont(size: 14, weight: .regular))
                                         .foregroundStyle((pocket.hidden ?? false) ? store.accentColor : Color.secondary)
                                         .frame(width: 34, height: 34)
                                         .kuraLiquidCircle(interactive: true)
@@ -70,11 +71,11 @@ struct PocketDetailSheet: View {
                                         .tint(pColor)
                                     HStack {
                                         Text((goalT > 0 ? (store.isThai ? "เป้าหมาย " : "Target ") : (store.isThai ? "งบ " : "Limit ")) + KuraDateHelper.formatMoney(targetVal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                            .font(.caption)
+                                            .font(store.appFont(size: 12, weight: .regular))
                                             .foregroundStyle(.secondary)
                                         Spacer()
                                         Text("\(Int(ratio * 100))%")
-                                            .font(.caption.weight(.semibold))
+                                            .font(store.appFont(size: 12, weight: .semibold))
                                             .foregroundStyle(pColor)
                                     }
                                 }
@@ -95,7 +96,7 @@ struct PocketDetailSheet: View {
                                         Text(store.isThai ? "บันทึกรายการด่วน" : "Quick Log")
                                             .lineLimit(1)
                                     }
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
@@ -111,7 +112,7 @@ struct PocketDetailSheet: View {
                                         Text(store.isThai ? "แก้ไขกระเป๋า" : "Edit Pocket")
                                             .lineLimit(1)
                                     }
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                     .foregroundStyle(.primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
@@ -131,7 +132,7 @@ struct PocketDetailSheet: View {
                                         Text(store.isThai ? "ดูประวัติ (\(pocketTxs.count))" : "History (\(pocketTxs.count))")
                                             .lineLimit(1)
                                     }
-                                    .font(.caption.weight(.semibold))
+                                    .font(store.appFont(size: 12, weight: .semibold))
                                     .foregroundStyle(.primary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
@@ -147,7 +148,7 @@ struct PocketDetailSheet: View {
                                         Text(store.isThai ? "ลบกระเป๋า" : "Delete")
                                             .lineLimit(1)
                                     }
-                                    .font(.caption.weight(.semibold))
+                                    .font(store.appFont(size: 12, weight: .semibold))
                                     .foregroundStyle(.red)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
@@ -161,16 +162,16 @@ struct PocketDetailSheet: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
                                     Text(store.isThai ? "ประวัติรายการในกระเป๋านี้" : "Pocket History")
-                                        .font(.headline)
+                                        .font(store.appFont(size: 17, weight: .bold))
                                     Spacer()
                                     Text("\(pocketTxs.count)")
-                                        .font(.caption)
+                                        .font(store.appFont(size: 12, weight: .regular))
                                         .foregroundStyle(.secondary)
                                 }
 
                                 if pocketTxs.isEmpty {
                                     Text(store.isThai ? "ยังไม่มีรายการในกระเป๋านี้" : "No transactions in this pocket yet")
-                                        .font(.subheadline)
+                                        .font(store.appFont(size: 14, weight: .regular))
                                         .foregroundStyle(.secondary)
                                         .padding(20)
                                         .frame(maxWidth: .infinity)
@@ -188,22 +189,22 @@ struct PocketDetailSheet: View {
                                                             .frame(width: 34, height: 34)
                                                             .overlay(
                                                                 Image(systemName: tx.type == "income" ? "arrow.down.left" : (tx.type == "transfer" ? "arrow.left.arrow.right" : "arrow.up.right"))
-                                                                    .font(.caption.weight(.bold))
+                                                                    .font(store.appFont(size: 12, weight: .bold))
                                                                     .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .red))
                                                             )
                                                         VStack(alignment: .leading, spacing: 2) {
                                                             Text(tx.title)
-                                                                .font(.subheadline.weight(.medium))
+                                                                .font(store.appFont(size: 14, weight: .medium))
                                                                 .foregroundStyle(.primary)
                                                                 .lineLimit(1)
                                                             Text(KuraDateHelper.displayDateHeader(tx.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((tx.note?.isEmpty == false) ? " · \(tx.note!)" : ""))
-                                                                .font(.caption2)
+                                                                .font(store.appFont(size: 11, weight: .regular))
                                                                 .foregroundStyle(.secondary)
                                                                 .lineLimit(1)
                                                         }
                                                         Spacer(minLength: 4)
                                                         Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                                            .font(.subheadline.weight(.semibold))
+                                                            .font(store.appFont(size: 14, weight: .semibold))
                                                             .monospacedDigit()
                                                             .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
                                                     }
@@ -215,17 +216,17 @@ struct PocketDetailSheet: View {
                                                     editingTx = tx
                                                 } label: {
                                                     Image(systemName: "pencil")
-                                                        .font(.caption)
+                                                        .font(store.appFont(size: 12, weight: .regular))
                                                         .foregroundStyle(.secondary)
                                                         .frame(width: 28, height: 28)
                                                 }
                                                 .buttonStyle(.plain)
 
                                                 Button(role: .destructive) {
-                                                    store.deleteTransaction(id: tx.id)
+                                                    pendingDeleteTx = tx
                                                 } label: {
                                                     Image(systemName: "trash")
-                                                        .font(.caption)
+                                                        .font(store.appFont(size: 12, weight: .regular))
                                                         .foregroundStyle(.red.opacity(0.8))
                                                         .frame(width: 28, height: 28)
                                                 }
@@ -277,6 +278,20 @@ struct PocketDetailSheet: View {
             .sheet(isPresented: $showQuickLogForPocket) {
                 QuickLogSheet(initialPocketId: pocketId)
                     .environmentObject(store)
+            }
+            .alert(
+                store.isThai ? "ยืนยันลบรายการนี้?" : "Delete Transaction?",
+                isPresented: Binding(get: { pendingDeleteTx != nil }, set: { if !$0 { pendingDeleteTx = nil } })
+            ) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteTx = nil }
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let tx = pendingDeleteTx { store.deleteTransaction(id: tx.id) }
+                    pendingDeleteTx = nil
+                }
+            } message: {
+                if let tx = pendingDeleteTx {
+                    Text(store.isThai ? "ต้องการลบ \"\(tx.title)\" ใช่หรือไม่?" : "Delete \"\(tx.title)\"?")
+                }
             }
             .sheet(item: $editingTx) { tx in
                 QuickLogSheet(editing: tx)
@@ -363,8 +378,8 @@ struct PocketEditorSheet: View {
                                 iconKey = choice.key
                             } label: {
                                 Image(systemName: choice.symbol)
-                                    .font(.body)
-                                    .foregroundStyle(iconKey == choice.key ? .white : Color(hex: colorHex))
+                                    .font(store.appFont(size: 15, weight: .regular))
+                                    .foregroundStyle(iconKey == choice.key ? Color.white : Color(hex: colorHex))
                                     .frame(width: 36, height: 36)
                                     .background(
                                         Circle().fill(iconKey == choice.key ? Color(hex: colorHex) : Color(hex: colorHex).opacity(0.15))

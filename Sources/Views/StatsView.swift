@@ -166,7 +166,7 @@ struct StatsView: View {
                     selectedMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: selectedMonthKey)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.caption.weight(.bold))
+                        .font(store.appFont(size: 12, weight: .bold))
                         .frame(width: 28, height: 28)
                         .kuraLiquidCircle(interactive: true)
                 }
@@ -175,7 +175,7 @@ struct StatsView: View {
                 Text(showAllTime
                      ? (store.isThai ? "ข้อมูลทั้งหมด" : "All Time")
                      : KuraDateHelper.monthDisplay(selectedMonthKey, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                    .font(.subheadline.weight(.bold))
+                    .font(store.appFont(size: 14, weight: .bold))
                     .frame(minWidth: 96)
 
                 Button {
@@ -184,7 +184,7 @@ struct StatsView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.caption.weight(.bold))
+                        .font(store.appFont(size: 12, weight: .bold))
                         .foregroundStyle((showAllTime || selectedMonthKey >= currentMonthKey) ? Color.secondary.opacity(0.35) : Color.primary)
                         .frame(width: 28, height: 28)
                         .kuraLiquidCircle(interactive: !showAllTime && selectedMonthKey < currentMonthKey)
@@ -204,7 +204,7 @@ struct StatsView: View {
                 }
             } label: {
                 Text(store.isThai ? "ทั้งหมด" : "All")
-                    .font(.caption.weight(.bold))
+                    .font(store.appFont(size: 12, weight: .bold))
                     .foregroundStyle(showAllTime ? .white : .primary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
@@ -225,7 +225,7 @@ struct StatsView: View {
     private func kpiCard(title: String, value: Double, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption2.weight(.semibold))
+                .font(store.appFont(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
             Text(KuraDateHelper.formatMoney(value, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                 .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -254,7 +254,7 @@ struct StatsView: View {
 
             if breakdownSlices.isEmpty {
                 Text(store.isThai ? "ไม่มีรายการในช่วงเวลานี้" : "No transactions in this period")
-                    .font(.subheadline)
+                    .font(store.appFont(size: 14, weight: .regular))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
@@ -275,10 +275,10 @@ struct StatsView: View {
                         Text(mode == "income" ? (store.isThai ? "รวมรายรับ" : "Total Income")
                              : (mode == "transfer" ? (store.isThai ? "รวมย้ายเงิน" : "Total Transfer")
                                 : (store.isThai ? "รวมรายจ่าย" : "Total Expense")))
-                            .font(.caption2)
+                            .font(store.appFont(size: 11, weight: .regular))
                             .foregroundStyle(.secondary)
                         Text(KuraDateHelper.formatMoney(currentTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                            .font(.subheadline.weight(.bold))
+                            .font(store.appFont(size: 14, weight: .bold))
                             .monospacedDigit()
                     }
                 }
@@ -290,14 +290,14 @@ struct StatsView: View {
                                 .fill(Color(hex: slice.colorHex))
                                 .frame(width: 10, height: 10)
                             Text(slice.name)
-                                .font(.subheadline.weight(.medium))
+                                .font(store.appFont(size: 14, weight: .medium))
                                 .lineLimit(1)
                             Spacer()
                             Text(String(format: "%.1f%%", slice.pct))
-                                .font(.caption2)
+                                .font(store.appFont(size: 11, weight: .regular))
                                 .foregroundStyle(.secondary)
                             Text(KuraDateHelper.formatMoney(slice.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.subheadline.weight(.bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .monospacedDigit()
                         }
                     }
@@ -313,14 +313,14 @@ struct StatsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(store.isThai ? "กระเป๋าที่เปลี่ยนแปลงมากสุด" : "Top Changed Pockets")
-                    .font(.subheadline.weight(.bold))
+                    .font(store.appFont(size: 14, weight: .bold))
                 Spacer()
                 HStack(spacing: 4) {
                     Button {
                         compareMode = "mtd"
                     } label: {
                         Text(store.isThai ? "วันที่ 1–\(todayDay)" : "Day 1–\(todayDay)")
-                            .font(.caption2.weight(.semibold))
+                            .font(store.appFont(size: 11, weight: .semibold))
                             .foregroundStyle(compareMode == "mtd" ? .white : .secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -332,7 +332,7 @@ struct StatsView: View {
                         compareMode = "full"
                     } label: {
                         Text(store.isThai ? "เต็มเดือน" : "Full Month")
-                            .font(.caption2.weight(.semibold))
+                            .font(store.appFont(size: 11, weight: .semibold))
                             .foregroundStyle(compareMode == "full" ? .white : .secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -344,7 +344,7 @@ struct StatsView: View {
 
             if top3ChangedPockets.isEmpty {
                 Text(store.isThai ? "ยังไม่มีข้อมูลเปรียบเทียบกับเดือนก่อน" : "Not enough data to compare with last month")
-                    .font(.caption)
+                    .font(store.appFont(size: 12, weight: .regular))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(top3ChangedPockets) { item in
@@ -353,11 +353,11 @@ struct StatsView: View {
                             .fill(Color(hex: item.colorHex))
                             .frame(width: 9, height: 9)
                         Text(item.name)
-                            .font(.subheadline.weight(.medium))
+                            .font(store.appFont(size: 14, weight: .medium))
                             .lineLimit(1)
                         Spacer()
                         Text((item.diff >= 0 ? "+" : "") + KuraDateHelper.formatMoney(item.diff, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                            .font(.subheadline.weight(.bold))
+                            .font(store.appFont(size: 14, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(item.diff > 0 ? .red : .green)
                     }
@@ -371,7 +371,7 @@ struct StatsView: View {
     private var sixMonthTrendCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(store.isThai ? "แนวโน้มรายรับ-รายจ่าย 6 เดือน" : "6-Month Income vs Expense")
-                .font(.subheadline.weight(.bold))
+                .font(store.appFont(size: 14, weight: .bold))
 
             Chart(sixMonthPoints) { pt in
                 BarMark(

@@ -25,6 +25,7 @@ struct QuickLogSheet: View {
     @State private var isScanningSlip: Bool = false
     @State private var slipMessage: String = ""
     @State private var showTagManager: Bool = false
+    @State private var showDeleteConfirm: Bool = false
 
     private var activeTypeColor: Color {
         switch txType {
@@ -235,8 +236,7 @@ struct QuickLogSheet: View {
                     // 6. Delete Button (Edit mode)
                     if let editing {
                         Button(role: .destructive) {
-                            store.deleteTransaction(id: editing.id)
-                            dismiss()
+                            showDeleteConfirm = true
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "trash.fill")
@@ -293,6 +293,15 @@ struct QuickLogSheet: View {
                     }
                     .fontWeight(.bold)
                     .disabled(parsedAmount <= 0 || pocketId.isEmpty)
+                }
+            }
+            .alert(store.isThai ? "ยืนยันลบรายการนี้?" : "Delete Transaction?", isPresented: $showDeleteConfirm) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let editing {
+                        store.deleteTransaction(id: editing.id)
+                    }
+                    dismiss()
                 }
             }
             .sheet(isPresented: $showTagManager) {

@@ -8,6 +8,7 @@ struct SplitIncomeSheet: View {
     @State private var amountText: String = ""
     @State private var sourceTitle: String = ""
     @State private var date: Date = Date()
+    @State private var pendingDeleteRuleId: String? = nil
     @State private var newPocketId: String = ""
     @State private var newMode: String = "percent"
     @State private var newValueText: String = ""
@@ -48,39 +49,40 @@ struct SplitIncomeSheet: View {
                 Section(store.isThai ? "ยอดรายรับที่จะแบ่ง" : "Income to Split") {
                     TextField(store.isThai ? "จำนวนเงิน (เช่น 15000)" : "Amount", text: $amountText)
                         .keyboardType(.decimalPad)
-                        .font(.title2.weight(.bold))
+                        .font(store.appFont(size: 22, weight: .bold))
                     TextField(store.isThai ? "ที่มา (เช่น เงินเดือน, ค่าขนม)" : "Source title", text: $sourceTitle)
                     DatePicker(store.isThai ? "วันที่" : "Date", selection: $date, displayedComponents: .date)
+                        .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
                 }
 
                 Section {
                     if store.state.splitRules.isEmpty {
                         Text(store.isThai ? "ยังไม่มีสูตรแบ่งเงิน กดปุ่มด้านล่างเพื่อเพิ่ม" : "No split rules yet. Add one below.")
-                            .font(.subheadline)
+                            .font(store.appFont(size: 14, weight: .regular))
                             .foregroundStyle(.secondary)
                     } else {
                         ForEach(previewAllocations, id: \.rule.id) { item in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(store.pocketName(for: item.rule.pocketId))
-                                        .font(.subheadline.weight(.semibold))
+                                        .font(store.appFont(size: 14, weight: .semibold))
                                     Text(item.rule.mode == "fixed"
                                          ? (store.isThai ? "ยอดคงที่ " : "Fixed ") + KuraDateHelper.formatMoney(item.rule.value, hideDecimals: store.state.hideDecimals, masked: false)
                                          : "\(Int(item.rule.value))%")
-                                        .font(.caption)
+                                        .font(store.appFont(size: 12, weight: .regular))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if totalAmount > 0 {
                                     Text("+" + KuraDateHelper.formatMoney(item.allocated, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(.subheadline.weight(.bold))
+                                        .font(store.appFont(size: 14, weight: .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(.green)
                                 }
                             }
                             .swipeActions {
                                 Button(role: .destructive) {
-                                    store.deleteSplitRule(id: item.rule.id)
+                                    pendingDeleteRuleId = item.rule.id
                                 } label: {
                                     Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                 }
@@ -90,11 +92,11 @@ struct SplitIncomeSheet: View {
                         if totalAmount > 0 {
                             HStack {
                                 Text(store.isThai ? "แบ่งแล้ว / คงเหลือ" : "Allocated / Left")
-                                    .font(.caption)
+                                    .font(store.appFont(size: 12, weight: .regular))
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Text(KuraDateHelper.formatMoney(allocatedSum, hideDecimals: store.state.hideDecimals, masked: store.state.privacy) + " / " + KuraDateHelper.formatMoney(unallocatedAmount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(.caption.weight(.semibold))
+                                    .font(store.appFont(size: 12, weight: .semibold))
                                     .monospacedDigit()
                                     .foregroundStyle(unallocatedAmount > 0.01 ? .orange : .green)
                             }

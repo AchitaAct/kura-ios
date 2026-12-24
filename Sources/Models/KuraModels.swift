@@ -39,6 +39,18 @@ struct KuraAccountProfile: Codable, Equatable {
     var isSignedIn: Bool = false
 }
 
+struct KuraCustomTag: Identifiable, Codable, Hashable {
+    var id: String
+    var name: String
+    var colorHex: String
+
+    var hashtag: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return "" }
+        return trimmed.hasPrefix("#") ? trimmed : "#" + trimmed
+    }
+}
+
 struct KuraLocalBackupMeta: Identifiable, Codable, Equatable {
     var id: String
     var timestamp: Date
@@ -542,9 +554,11 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         }
         let originalType = decodeFlexibleString(c, keys: [.type, .direction], defaultValue: "owe")
         self.rawType = originalType
-        let low = originalType.lowercased()
-        if low == "owed" || low == "receivable" {
-            self.direction = "owed"
+        let low = originalType.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        // In Kura Google Sheet / GAS: "owed" / "owe" / "payable" / "debt" = หนี้ที่เราค้าง,
+        // while "receivable" / "lend" / "lent" / "owed_to_me" / "คนอื่นติดเรา" = คนอื่นติดเรา.
+        if low == "receivable" || low == "lend" || low == "lent" || low == "owed_to_me" || low.contains("รับคืน") || low.contains("คนอื่นติด") {
+            self.direction = "receivable"
         } else {
             self.direction = "owe"
         }
@@ -561,7 +575,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         try c.encode(remaining, forKey: .remaining)
         try c.encode(paid, forKey: .paid)
         try c.encodeIfPresent(direction, forKey: .direction)
-        let outType = rawType ?? (direction == "owed" ? "receivable" : "owe")
+        let outType = rawType ?? (direction == "receivable" ? "receivable" : "owed")
         try c.encode(outType, forKey: .type)
         try c.encodeIfPresent(pocketId, forKey: .pocketId)
         try c.encodeIfPresent(note, forKey: .note)

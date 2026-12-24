@@ -6,11 +6,12 @@ enum KuraPalette {
     static let toriiRed = Color(hex: "#E1432A")
     static let lanternGold = Color(hex: "#F59E0B")
     static let moonGold = Color(hex: "#FBBF24")
-    static let darkCanvas = Color(hex: "#111214")
-    static let darkCard = Color(hex: "#1C1D20")
-    static let darkCardElevated = Color(hex: "#25272B")
-    static let lightCanvas = Color(hex: "#F6F3EC")
-    static let lightCard = Color(hex: "#FFFFFF")
+    // Warm Sumi Ink & Hinoki Cedar (Dark) + Warm Washi Paper & Rice White (Light)
+    static let darkCanvas = Color(hex: "#141210")
+    static let darkCard = Color(hex: "#1F1B18")
+    static let darkCardElevated = Color(hex: "#292420")
+    static let lightCanvas = Color(hex: "#F6F1E7")
+    static let lightCard = Color(hex: "#FFFDF9")
 
     static let orangeGradient = LinearGradient(
         colors: [Color(hex: "#F97316"), Color(hex: "#EA580C")],
@@ -56,7 +57,7 @@ enum KuraPalette {
     }
 
     static func hairline(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
+        scheme == .dark ? Color(hex: "#E6C79C").opacity(0.11) : Color(hex: "#6B4E37").opacity(0.11)
     }
 }
 
@@ -240,7 +241,7 @@ struct KuraTopHeaderBar: View {
                     KuraToriiMark(size: 23, color: KuraPalette.toriiRed)
                 }
                 Text(subtitle ?? "Kura")
-                    .font(.system(size: subtitle == nil ? 22 : 20, weight: .bold))
+                    .font(store.appFont(size: subtitle == nil ? 22 : 20, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 if subtitle == nil && store.hasCloudSync {
@@ -310,7 +311,7 @@ struct KuraTopHeaderBar: View {
                             .font(.system(size: 13, weight: .bold))
                         if let primaryTitle {
                             Text(primaryTitle)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .lineLimit(1)
                         }
                     }
@@ -743,5 +744,214 @@ func kuraSFSymbol(for icon: String?, pocketName: String? = nil) -> String {
     case "heart": return "heart.fill"
     case "home": return "house.fill"
     default: return "wallet.pass.fill"
+    }
+}
+
+
+/// 3D vertical flip-up balance text: smoothly flips up along the X-axis into •••••• when privacy is enabled.
+struct KuraFlipPrivacyText: View {
+    let text: String
+    let isHidden: Bool
+    let font: Font
+    var color: Color = .primary
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Text(text)
+                .font(font)
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .rotation3DEffect(
+                    .degrees(isHidden ? 90 : 0),
+                    axis: (x: 1, y: 0, z: 0),
+                    anchor: .center,
+                    perspective: 0.55
+                )
+                .opacity(isHidden ? 0 : 1)
+
+            Text("••••••")
+                .font(font)
+                .tracking(3)
+                .foregroundStyle(color.opacity(0.85))
+                .rotation3DEffect(
+                    .degrees(isHidden ? 0 : -90),
+                    axis: (x: 1, y: 0, z: 0),
+                    anchor: .center,
+                    perspective: 0.55
+                )
+                .opacity(isHidden ? 1 : 0)
+        }
+        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: isHidden)
+    }
+}
+
+/// Custom #Tag Manager Sheet (create, color-code, edit, and delete custom #tags).
+struct TagManagerSheet: View {
+    @EnvironmentObject private var store: KuraStore
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    @State private var newName: String = ""
+    @State private var selectedColorHex: String = "#EA580C"
+    @State private var editingTag: KuraCustomTag? = nil
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Add / Edit Tag Card
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(editingTag == nil
+                             ? (store.isThai ? "สร้าง #แท็กใหม่" : "Create New #Tag")
+                             : (store.isThai ? "แก้ไข #แท็ก" : "Edit #Tag"))
+                            .font(store.appFont(size: 14, weight: .bold))
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 10) {
+                            Text("#")
+                                .font(store.appFont(size: 18, weight: .bold))
+                                .foregroundStyle(Color(hex: selectedColorHex))
+                            TextField(store.isThai ? "เช่น รอแม่โอน, ทริปญี่ปุ่น, ค่าของขวัญ" : "e.g. reimburse, trip, gift", text: $newName)
+                                .font(store.appFont(size: 15, weight: .medium))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(KuraPalette.canvas(for: scheme), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 1)
+                        )
+
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 10) {
+                            ForEach(KuraPalette.colorSwatches, id: \.self) { hex in
+                                Button {
+                                    selectedColorHex = hex
+                                } label: {
+                                    Circle()
+                                        .fill(Color(hex: hex))
+                                        .frame(width: 28, height: 28)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.white, lineWidth: selectedColorHex.uppercased() == hex.uppercased() ? 2.8 : 0)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        HStack(spacing: 10) {
+                            if editingTag != nil {
+                                Button {
+                                    editingTag = nil
+                                    newName = ""
+                                } label: {
+                                    Text(store.isThai ? "ยกเลิกแก้ไข" : "Cancel")
+                                        .font(store.appFont(size: 13, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .kuraLiquidCapsule(interactive: true)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                let clean = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !clean.isEmpty else { return }
+                                if let ed = editingTag {
+                                    store.updateCustomTag(id: ed.id, name: clean, colorHex: selectedColorHex)
+                                    editingTag = nil
+                                } else {
+                                    store.addCustomTag(name: clean, colorHex: selectedColorHex)
+                                }
+                                newName = ""
+                            } label: {
+                                Text(editingTag == nil
+                                     ? (store.isThai ? "+ เพิ่มแท็ก" : "+ Add Tag")
+                                     : (store.isThai ? "บันทึกการแก้ไข" : "Save Tag"))
+                                    .font(store.appFont(size: 14, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 11)
+                                    .kuraLiquidCapsule(tint: Color(hex: selectedColorHex), interactive: true)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                    .padding(16)
+                    .kuraCardGlass(cornerRadius: 20)
+
+                    // Saved Custom Tags List
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(store.isThai ? "แท็กที่ตั้งค่าไว้ (\(store.customTags.count))" : "Saved Tags (\(store.customTags.count))")
+                            .font(store.appFont(size: 15, weight: .bold))
+
+                        if store.customTags.isEmpty {
+                            Text(store.isThai
+                                 ? "ยังไม่มีแท็กที่สร้างเอง เพิ่มด้านบนแล้วแตะเลือกใช้ในหน้าบันทึกรายการได้ทันที"
+                                 : "No custom tags yet. Add one above to tap-insert it while logging.")
+                                .font(store.appFont(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(16)
+                                .kuraCardGlass(cornerRadius: 18)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(store.customTags.enumerated()), id: \.element.id) { idx, tag in
+                                    HStack(spacing: 10) {
+                                        Circle()
+                                            .fill(Color(hex: tag.colorHex))
+                                            .frame(width: 10, height: 10)
+                                        Text(tag.hashtag)
+                                            .font(store.appFont(size: 14, weight: .semibold))
+                                        Spacer()
+                                        Button {
+                                            editingTag = tag
+                                            newName = tag.name
+                                            selectedColorHex = tag.colorHex
+                                        } label: {
+                                            Image(systemName: "pencil")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundStyle(.secondary)
+                                                .frame(width: 34, height: 34)
+                                                .background(KuraPalette.canvas(for: scheme), in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button(role: .destructive) {
+                                            store.deleteCustomTag(id: tag.id)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundStyle(Color.red.opacity(0.85))
+                                                .frame(width: 34, height: 34)
+                                                .background(Color.red.opacity(0.10), in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+
+                                    if idx < store.customTags.count - 1 {
+                                        Divider().padding(.leading, 34)
+                                    }
+                                }
+                            }
+                            .kuraCardGlass(cornerRadius: 18)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .background(KuraAmbientBackdrop())
+            .navigationTitle(store.isThai ? "จัดการ #แท็ก" : "Tag Manager")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(store.isThai ? "เสร็จสิ้น" : "Done") { dismiss() }
+                }
+            }
+        }
     }
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct OverviewView: View {
     @EnvironmentObject private var store: KuraStore
@@ -29,6 +30,9 @@ struct OverviewView: View {
     @State private var searchText: String = ""
     @State private var filterPocketId: String = "all"
     @State private var selectedTag: String? = nil
+    @State private var currentPage: Int = 1
+    @State private var showTagManager: Bool = false
+    private let pageSize: Int = 12
 
     private var currentMonthKey: String { KuraDateHelper.currentMonthKey() }
     private var isCurrentMonth: Bool { selectedMonthKey == currentMonthKey }
@@ -84,12 +88,25 @@ struct OverviewView: View {
         }
     }
 
+    private var totalPages: Int {
+        max(1, Int(ceil(Double(filteredTxs.count) / Double(pageSize))))
+    }
+
+    private var safeCurrentPage: Int {
+        min(max(1, currentPage), totalPages)
+    }
+
+    private var paginatedTxs: [KuraTransaction] {
+        let start = (safeCurrentPage - 1) * pageSize
+        guard start < filteredTxs.count else { return [] }
+        let end = min(filteredTxs.count, start + pageSize)
+        return Array(filteredTxs[start..<end])
+    }
+
     private var groupedByDate: [(date: String, txs: [KuraTransaction])] {
-        let limit = showAllTxs ? 120 : 30
-        let slice = Array(filteredTxs.prefix(limit))
         var order: [String] = []
         var map: [String: [KuraTransaction]] = [:]
-        for tx in slice {
+        for tx in paginatedTxs {
             if map[tx.date] == nil { order.append(tx.date) }
             map[tx.date, default: []].append(tx)
         }
@@ -179,6 +196,17 @@ struct OverviewView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $showTagManager) {
+            TagManagerSheet()
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: searchText) { _, _ in currentPage = 1 }
+        .onChange(of: filterPocketId) { _, _ in currentPage = 1 }
+        .onChange(of: selectedTag) { _, _ in currentPage = 1 }
+        .onChange(of: selectedMonthKey) { _, _ in currentPage = 1 }
+        .onChange(of: showAllTxs) { _, _ in currentPage = 1 }
         .confirmationDialog(
             store.isThai ? "ยืนยันการจ่ายบิล" : "Confirm Bill Payment",
             isPresented: Binding(get: { payingBill != nil }, set: { if !$0 { payingBill = nil } }),
@@ -260,15 +288,17 @@ struct OverviewView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
 
-                Text(KuraDateHelper.formatMoney(displayedBalance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                    .font(.system(size: 38, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-                    .contentTransition(.numericText())
+                KuraFlipPrivacyText(
+                    text: KuraDateHelper.formatMoney(displayedBalance, hideDecimals: store.state.hideDecimals, masked: false),
+                    isHidden: store.state.privacy,
+                    font: store.appFont(size: 38, weight: .bold),
+                    color: Color.primary
+                )
             }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
                     store.togglePrivacy()
                 }
             }
@@ -337,7 +367,7 @@ struct OverviewView: View {
                     Spacer()
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(KuraDateHelper.formatMoney(store.safeToSpendDisplayAmount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                            .font(.subheadline.weight(.bold))
+                            .font(store.appFont(size: 14, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(.primary)
                         Text(store.safeToSpendUnitLabel)
@@ -450,7 +480,7 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(store.isThai ? "กระเป๋าเงิน" : "Pockets")
-                    .font(.headline)
+                    .font(store.appFont(size: 17, weight: .bold))
                 Text("(\(displayedPockets.count))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -473,30 +503,15 @@ struct OverviewView: View {
                     .accessibilityLabel(store.isThai ? "แสดงกระเป๋าที่ซ่อน" : "Toggle hidden pockets")
                 }
 
-                // Icon-only View Switcher (No text label)
-                Menu {
-                    Button {
-                        withAnimation(.snappy) { store.pocketViewStyle = "horizontal" }
-                    } label: {
-                        Label(store.isThai ? "การ์ดแนวนอน" : "Horizontal Cards", systemImage: "rectangle.split.3x1")
-                    }
-                    Button {
-                        withAnimation(.snappy) { store.pocketViewStyle = "stack" }
-                    } label: {
-                        Label(store.isThai ? "ปึกบัตรซ้อน" : "Wallet Stack", systemImage: "square.stack.fill")
-                    }
-                    Button {
-                        withAnimation(.snappy) { store.pocketViewStyle = "list" }
-                    } label: {
-                        Label(store.isThai ? "แถวรายการ" : "Bank Rows", systemImage: "list.bullet")
-                    }
-                } label: {
-                    Image(systemName: pocketViewIcon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 30, height: 30)
-                        .kuraLiquidCircle(interactive: true)
+                // Icon-only Native Segmented Slider (Zero text, Apple iOS 26 sliding Liquid Glass pill)
+                Picker("", selection: $store.pocketViewStyle) {
+                    Image(systemName: "rectangle.split.3x1").tag("horizontal")
+                    Image(systemName: "square.stack.fill").tag("stack")
+                    Image(systemName: "list.bullet").tag("list")
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 118)
                 .accessibilityLabel(store.isThai ? "สลับมุมมองกระเป๋าเงิน" : "Switch pocket layout")
 
                 Button {
@@ -627,7 +642,7 @@ struct OverviewView: View {
         let stepOffset: CGFloat = 40
         let totalHeight = cardHeight + CGFloat(max(0, ordered.count - 1)) * stepOffset
 
-        return ZStack(alignment: .top) {
+        return ZStack(alignment: .topLeading) {
             ForEach(Array(ordered.enumerated()), id: \.element.id) { idx, pocket in
                 let isFront = (idx == ordered.count - 1)
                 let pColor = Color(hex: pocket.color)
@@ -640,14 +655,14 @@ struct OverviewView: View {
 
                     HStack(spacing: 10) {
                         Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
-                            .font(.subheadline.weight(.bold))
+                            .font(store.appFont(size: 14, weight: .bold))
                             .foregroundStyle(pColor)
                             .frame(width: 32, height: 32)
                             .background(pColor.opacity(0.14), in: Circle())
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(pocket.name)
-                                .font(.subheadline.weight(.bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if isFront {
@@ -678,7 +693,7 @@ struct OverviewView: View {
                         .strokeBorder(isFront ? pColor.opacity(0.45) : KuraPalette.hairline(for: scheme), lineWidth: isFront ? 1.2 : 0.85)
                 )
                 .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.08), radius: isFront ? 10 : 4, y: isFront ? 4 : -1)
-                .offset(y: CGFloat(idx) * stepOffset)
+                .padding(.top, CGFloat(idx) * stepOffset)
                 .zIndex(Double(idx))
                 .onTapGesture {
                     if isFront {
@@ -691,7 +706,8 @@ struct OverviewView: View {
                 }
             }
         }
-        .frame(height: totalHeight)
+        .frame(height: totalHeight, alignment: .top)
+        .clipped()
     }
 
     // View C: Clean Bank-Style Rows
@@ -710,14 +726,14 @@ struct OverviewView: View {
                             .frame(width: 4, height: 30)
 
                         Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
-                            .font(.subheadline.weight(.semibold))
+                            .font(store.appFont(size: 14, weight: .semibold))
                             .foregroundStyle(pColor)
                             .frame(width: 30, height: 30)
                             .background(pColor.opacity(0.14), in: Circle())
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(pocket.name)
-                                .font(.subheadline.weight(.semibold))
+                                .font(store.appFont(size: 14, weight: .semibold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             Text("\(pct)%")
@@ -728,7 +744,7 @@ struct OverviewView: View {
                         Spacer()
 
                         Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                            .font(.subheadline.weight(.bold))
+                            .font(store.appFont(size: 14, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
 
@@ -767,7 +783,7 @@ struct OverviewView: View {
                         .background(Color.orange.opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "บิลที่รอตัดรอบนี้" : "Upcoming Bills This Month")
-                            .font(.subheadline.weight(.semibold))
+                            .font(store.appFont(size: 14, weight: .semibold))
                             .foregroundStyle(.primary)
                         Text(store.isThai
                              ? "ค้างจ่าย \(store.unpaidMonthlyBillsCount) รายการ"
@@ -777,7 +793,7 @@ struct OverviewView: View {
                     }
                     Spacer()
                     Text(KuraDateHelper.formatMoney(store.unpaidMonthlyBillsTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(.orange)
                     Image(systemName: billsDrawerExpanded ? "chevron.up" : "chevron.down")
@@ -865,7 +881,7 @@ struct OverviewView: View {
                         .background((owedTotal > 0 ? Color.red : Color.green).opacity(0.14), in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text(store.isThai ? "หนี้ที่เราค้าง & ผ่อนชำระ" : "Debts & Installments")
-                            .font(.subheadline.weight(.semibold))
+                            .font(store.appFont(size: 14, weight: .semibold))
                             .foregroundStyle(.primary)
                         HStack(spacing: 6) {
                             if instTotal > 0 {
@@ -884,7 +900,7 @@ struct OverviewView: View {
                     }
                     Spacer()
                     Text(KuraDateHelper.formatMoney(owedTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(owedTotal > 0 ? Color.red : Color.green)
                     Image(systemName: debtsDrawerExpanded ? "chevron.up" : "chevron.down")
@@ -927,10 +943,10 @@ struct OverviewView: View {
                             .padding(.vertical, 6)
                     } else {
                         ForEach(activeDebts.prefix(6)) { debt in
-                            let badgeColor: Color = debt.isInstallment ? .orange : (debt.direction == "owed" ? .green : .red)
+                            let badgeColor: Color = debt.isInstallment ? .orange : (debt.direction == "receivable" ? .green : .red)
                             let badgeLabel: String = debt.isInstallment
                                 ? (store.isThai ? "ผ่อนชำระ" : "Installment")
-                                : (debt.direction == "owed" ? (store.isThai ? "คนอื่นติดเรา" : "Receivable") : (store.isThai ? "หนี้ที่เราค้าง" : "Owed"))
+                                : (debt.direction == "receivable" ? (store.isThai ? "คนอื่นติดเรา" : "Receivable") : (store.isThai ? "หนี้ที่เราค้าง" : "Owed"))
                             HStack(spacing: 10) {
                                 Circle()
                                     .fill(badgeColor)
@@ -995,7 +1011,7 @@ struct OverviewView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(store.isThai ? "ความเคลื่อนไหว" : "Activity")
-                    .font(.headline)
+                    .font(store.appFont(size: 17, weight: .bold))
                 Spacer()
                 if activityMode == 0 {
                     Button {
@@ -1066,29 +1082,46 @@ struct OverviewView: View {
                     }
                 }
 
-                // Clean filtered #Tag chips
-                if !store.allHashtags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(store.allHashtags, id: \.self) { tag in
-                                let active = selectedTag == tag
-                                Button {
-                                    selectedTag = active ? nil : tag
-                                } label: {
-                                    Text(tag)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(active ? Color.white : Color.secondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            Capsule().fill(active ? store.accentColor : KuraPalette.card(for: scheme))
-                                        )
-                                        .overlay(
-                                            Capsule().strokeBorder(active ? Color.clear : KuraPalette.hairline(for: scheme), lineWidth: 0.85)
-                                        )
-                                }
-                                .buttonStyle(.plain)
+                // Clean #Tag filter chips + Manage Tags button
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Button {
+                            showTagManager = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "tag.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text(store.isThai ? "ตั้งค่าแท็ก" : "Tags")
+                                    .font(store.appFont(size: 11, weight: .semibold))
                             }
+                            .foregroundStyle(store.accentColor)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule().fill(store.accentColor.opacity(0.12))
+                            )
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(store.allHashtags, id: \.self) { tag in
+                            let active = selectedTag == tag
+                            let tagColor = store.colorHex(forHashtag: tag).map { Color(hex: $0) } ?? store.accentColor
+                            Button {
+                                selectedTag = active ? nil : tag
+                            } label: {
+                                Text(tag)
+                                    .font(store.appFont(size: 11, weight: .semibold))
+                                    .foregroundStyle(active ? Color.white : Color.primary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule().fill(active ? tagColor : KuraPalette.card(for: scheme))
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(active ? Color.clear : tagColor.opacity(0.32), lineWidth: 0.9)
+                                    )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -1118,6 +1151,57 @@ struct OverviewView: View {
                             }
                             .kuraCardGlass(cornerRadius: 18)
                         }
+                    }
+
+                    // Pagination Controls (< หน้า 1 / N >)
+                    if totalPages > 1 {
+                        HStack(spacing: 12) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    currentPage = max(1, safeCurrentPage - 1)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left")
+                                    Text(store.isThai ? "ก่อนหน้า" : "Prev")
+                                }
+                                .font(store.appFont(size: 12, weight: .semibold))
+                                .foregroundStyle(safeCurrentPage <= 1 ? Color.secondary.opacity(0.4) : Color.primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .kuraLiquidCapsule(interactive: safeCurrentPage > 1)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(safeCurrentPage <= 1)
+
+                            Spacer()
+
+                            Text(store.isThai ? "หน้า \(safeCurrentPage) / \(totalPages)" : "Page \(safeCurrentPage) / \(totalPages)")
+                                .font(store.appFont(size: 12, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+
+                            Spacer()
+
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    currentPage = min(totalPages, safeCurrentPage + 1)
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(store.isThai ? "ถัดไป" : "Next")
+                                    Image(systemName: "chevron.right")
+                                }
+                                .font(store.appFont(size: 12, weight: .semibold))
+                                .foregroundStyle(safeCurrentPage >= totalPages ? Color.secondary.opacity(0.4) : Color.primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .kuraLiquidCapsule(interactive: safeCurrentPage < totalPages)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(safeCurrentPage >= totalPages)
+                        }
+                        .padding(.top, 4)
                     }
                 }
             }
@@ -1150,7 +1234,7 @@ struct OverviewView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tx.title)
-                            .font(.subheadline.weight(.semibold))
+                            .font(store.appFont(size: 14, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         HStack(spacing: 4) {
@@ -1171,7 +1255,7 @@ struct OverviewView: View {
                     Spacer(minLength: 4)
 
                     Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.subheadline.weight(.bold))
+                        .font(store.appFont(size: 14, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
                 }
@@ -1183,9 +1267,10 @@ struct OverviewView: View {
                 editingTx = tx
             } label: {
                 Image(systemName: "pencil")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 26, height: 26)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.primary.opacity(0.75))
+                    .frame(width: 34, height: 34)
+                    .background(KuraPalette.canvas(for: scheme), in: Circle())
             }
             .buttonStyle(.plain)
 
@@ -1193,9 +1278,10 @@ struct OverviewView: View {
                 store.deleteTransaction(id: tx.id)
             } label: {
                 Image(systemName: "trash")
-                    .font(.caption)
-                    .foregroundStyle(Color.red.opacity(0.8))
-                    .frame(width: 26, height: 26)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.red.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(Color.red.opacity(0.10), in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -1224,14 +1310,14 @@ struct QuickPresetManagerSheet: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(pr.label)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(store.appFont(size: 14, weight: .semibold))
                                 Text("\(store.pocketName(for: pr.pocketId)) · \(KuraTxType(rawValue: pr.type)?.label(isThai: store.isThai) ?? pr.type)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Text(KuraDateHelper.formatMoney(pr.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(.subheadline.weight(.bold))
+                                .font(store.appFont(size: 14, weight: .bold))
                                 .monospacedDigit()
                             Button {
                                 editingPreset = pr

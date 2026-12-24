@@ -19,9 +19,11 @@ final class KuraStore: ObservableObject {
 
     // MARK: - Kura v0.7.0 Clean Preferences, Account & Safe Sync
     /// "default" (Apple System Sans) | "rounded" (Rounded Warm Sans)
+    /// "ibm_plex" (IBM Plex Sans Thai) | "prompt" (Prompt)
     @Published var fontDesignStyle: String {
         didSet { UserDefaults.standard.set(fontDesignStyle, forKey: "kura_font_design") }
     }
+    @Published var customTags: [KuraCustomTag] = []
     /// "horizontal" | "stack" | "list"
     @Published var pocketViewStyle: String {
         didSet { UserDefaults.standard.set(pocketViewStyle, forKey: "kura_pocket_view") }
@@ -86,7 +88,16 @@ final class KuraStore: ObservableObject {
         let savedURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "system"
         self.billNotificationsEnabled = UserDefaults.standard.bool(forKey: "kura_bill_notifs")
-        self.fontDesignStyle = UserDefaults.standard.string(forKey: "kura_font_design") ?? "default"
+        let savedFont = UserDefaults.standard.string(forKey: "kura_font_design") ?? "ibm_plex"
+        if savedFont == "rounded" || savedFont == "prompt" {
+            self.fontDesignStyle = "prompt"
+        } else {
+            self.fontDesignStyle = "ibm_plex"
+        }
+        if let tagData = UserDefaults.standard.data(forKey: "kura_custom_tags"),
+           let decodedTags = try? JSONDecoder().decode([KuraCustomTag].self, from: tagData) {
+            self.customTags = decodedTags
+        }
         self.pocketViewStyle = UserDefaults.standard.string(forKey: "kura_pocket_view") ?? "horizontal"
         self.sheetSyncEnabled = UserDefaults.standard.object(forKey: "kura_sheet_sync_enabled") as? Bool ?? !savedURL.isEmpty
         self.readOnlySheetSync = UserDefaults.standard.object(forKey: "kura_readonly_sync_v07") as? Bool ?? true
@@ -130,7 +141,58 @@ final class KuraStore: ObservableObject {
     }
 
     var fontDesign: Font.Design {
-        fontDesignStyle == "rounded" ? .rounded : .default
+        fontDesignStyle == "prompt" ? .rounded : .default
+    }
+
+    func appFontName(weight: Font.Weight = .regular) -> String {
+        let prefix = fontDesignStyle == "prompt" ? "Prompt" : "IBMPlexSansThai"
+        switch weight {
+        case .bold, .heavy, .black:
+            return "\(prefix)-Bold"
+        case .semibold:
+            return "\(prefix)-SemiBold"
+        case .medium:
+            return "\(prefix)-Medium"
+        default:
+            return "\(prefix)-Regular"
+        }
+    }
+
+    func appFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        Font.custom(appFontName(weight: weight), size: size)
+    }
+
+    private func saveCustomTags() {
+        if let data = try? JSONEncoder().encode(customTags) {
+            UserDefaults.standard.set(data, forKey: "kura_custom_tags")
+        }
+    }
+
+    func addCustomTag(name: String, colorHex: String) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard !cleaned.isEmpty else { return }
+        if !customTags.contains(where: { $0.name.lowercased() == cleaned.lowercased() }) {
+            customTags.append(KuraCustomTag(id: "tag_" + UUID().uuidString.prefix(8), name: cleaned, colorHex: colorHex))
+            saveCustomTags()
+        }
+    }
+
+    func updateCustomTag(id: String, name: String, colorHex: String) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
+        guard !cleaned.isEmpty, let idx = customTags.firstIndex(where: { $0.id == id }) else { return }
+        customTags[idx].name = cleaned
+        customTags[idx].colorHex = colorHex
+        saveCustomTags()
+    }
+
+    func deleteCustomTag(id: String) {
+        customTags.removeAll { $0.id == id }
+        saveCustomTags()
+    }
+
+    func colorHex(forHashtag tag: String) -> String? {
+        let clean = tag.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "").lowercased()
+        return customTags.first(where: { $0.name.lowercased() == clean })?.colorHex
     }
 
     func cyclePocketViewStyle() {
@@ -208,13 +270,13 @@ final class KuraStore: ObservableObject {
 
     /// Separate debt buckets so Owed, Installments, and Receivables are never conflated.
     var activeOwedDebts: [KuraDebt] {
-        state.debts.filter { !$0.isSettled && $0.direction != "owed" && !$0.isInstallment }
+        state.debts.filter { !$0.isSettled && $0.direction != "receivable" && !$0.isInstallment }
     }
     var activeInstallmentDebts: [KuraDebt] {
         state.debts.filter { !$0.isSettled && $0.isInstallment }
     }
     var activeReceivableDebts: [KuraDebt] {
-        state.debts.filter { !$0.isSettled && $0.direction == "owed" && !$0.isInstallment }
+        state.debts.filter { !$0.isSettled && $0.direction == "receivable" && !$0.isInstallment }
     }
 
     var debtsOwedTotal: Double {
@@ -240,6 +302,14 @@ final class KuraStore: ObservableObject {
     var allHashtags: [String] {
         var seen = Set<String>()
         var result: [String] = []
+        for ct in customTags {
+            let h = ct.hashtag
+            let lower = h.lowercased()
+            if !h.isEmpty && !seen.contains(lower) {
+                seen.insert(lower)
+                result.append(h)
+            }
+        }
         let ignored: Set<String> = ["#สลิป", "#slip", "#ref", "#id"]
         for tx in sortedTxs {
             let combined = tx.title + " " + (tx.note ?? "")
@@ -1069,7 +1139,7 @@ final class KuraStore: ObservableObject {
     func addDebt(name: String, amount: Double, direction: String, pocketId: String?, note: String? = nil, rawType: String? = nil) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, amount > 0 else { return }
-        let resolvedType = rawType ?? (direction == "owed" ? "receivable" : "owe")
+        let resolvedType = rawType ?? (direction == "receivable" ? "receivable" : "owe")
         let debt = KuraDebt(
             id: "d_" + String(Int(Date().timeIntervalSince1970 * 1000)),
             name: clean,
@@ -1094,7 +1164,7 @@ final class KuraStore: ObservableObject {
         if let rawType {
             state.debts[idx].rawType = rawType
         } else {
-            state.debts[idx].rawType = direction == "owed" ? "receivable" : "owe"
+            state.debts[idx].rawType = direction == "receivable" ? "receivable" : "owe"
         }
         state.debts[idx].pocketId = pocketId
         state.debts[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
@@ -1107,8 +1177,8 @@ final class KuraStore: ObservableObject {
         let applied = min(debt.remaining, paymentAmount)
         state.debts[idx].paid += applied
         if affectPocket, let pid = pocketId ?? debt.pocketId ?? state.pockets.first?.id {
-            let txType: KuraTxType = (debt.direction == "owed") ? .income : .expense
-            let prefix = (debt.direction == "owed") ? (isThai ? "รับคืน: " : "Received: ") : (isThai ? "คืนหนี้: " : "Repay: ")
+            let txType: KuraTxType = (debt.direction == "receivable") ? .income : .expense
+            let prefix = (debt.direction == "receivable") ? (isThai ? "รับคืน: " : "Received: ") : (isThai ? "คืนหนี้: " : "Repay: ")
             logTransaction(title: prefix + debt.name, amount: applied, type: txType, pocketId: pid, note: "Debt")
         } else {
             persistAndMaybePush()
@@ -1120,8 +1190,8 @@ final class KuraStore: ObservableObject {
         let debt = state.debts[idx]
         state.debts[idx].amount += addedAmount
         if affectPocket, let pid = pocketId ?? debt.pocketId ?? state.pockets.first?.id {
-            let txType: KuraTxType = (debt.direction == "owed") ? .expense : .income
-            let prefix = (debt.direction == "owed") ? (isThai ? "ให้ยืมเพิ่ม: " : "Lent more: ") : (isThai ? "กู้เพิ่ม: " : "Borrowed more: ")
+            let txType: KuraTxType = (debt.direction == "receivable") ? .expense : .income
+            let prefix = (debt.direction == "receivable") ? (isThai ? "ให้ยืมเพิ่ม: " : "Lent more: ") : (isThai ? "กู้เพิ่ม: " : "Borrowed more: ")
             logTransaction(title: prefix + debt.name, amount: addedAmount, type: txType, pocketId: pid, note: "Debt")
         } else {
             persistAndMaybePush()

@@ -26,10 +26,10 @@ struct SplashView: View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let doorAreaWidth = min(w * 0.78, 360)
+            let doorAreaWidth = min(w * 0.66, 310)
             let singleDoorW = doorAreaWidth / 2.0
-            let eavesHeight = max(84, geo.safeAreaInsets.top + 54)
-            let sillHeight = max(124, geo.safeAreaInsets.bottom + 98)
+            let eavesHeight = max(155, h * 0.225)
+            let sillHeight = max(145, h * 0.195)
             let wallHeight = max(240, h - eavesHeight - sillHeight)
 
             ZStack {
@@ -41,9 +41,9 @@ struct SplashView: View {
                     // Twilight backdrop behind eaves & side margins
                     LinearGradient(
                         colors: [
-                            Color(hex: "#0D111E"),
-                            Color(hex: "#16141A"),
-                            Color(hex: "#120D0A")
+                            Color(hex: "#0E0906"),
+                            Color(hex: "#170F0A"),
+                            Color(hex: "#100A07")
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -88,7 +88,7 @@ struct SplashView: View {
                             HStack(spacing: 0) {
                                 hikidoCedarDoor(isLeft: true, width: singleDoorW, height: wallHeight)
                                     .rotation3DEffect(
-                                        .degrees(isOpening ? 80 : (isPressing ? 9 : 0)),
+                                        .degrees(isOpening ? 86 : (isPressing ? 9 : 0)),
                                         axis: (x: 0, y: 1, z: 0),
                                         anchor: .leading,
                                         perspective: 0.45
@@ -97,7 +97,7 @@ struct SplashView: View {
 
                                 hikidoCedarDoor(isLeft: false, width: singleDoorW, height: wallHeight)
                                     .rotation3DEffect(
-                                        .degrees(isOpening ? -80 : (isPressing ? -9 : 0)),
+                                        .degrees(isOpening ? -86 : (isPressing ? -9 : 0)),
                                         axis: (x: 0, y: 1, z: 0),
                                         anchor: .trailing,
                                         perspective: 0.45
@@ -144,8 +144,8 @@ struct SplashView: View {
                     .ignoresSafeArea(edges: .top)
                     .allowsHitTesting(false)
                 }
-                .scaleEffect(isOpening ? 1.18 : 1.0)
-                .opacity(isOpening ? 0.15 : 1.0)
+                .scaleEffect(isOpening ? 1.54 : (isPressing ? 1.02 : 1.0), anchor: .center)
+                .opacity(isOpening ? 0.08 : 1.0)
 
                 // 2. Conan-Style Vertical Golden Light Blade (bursts when opening)
                 if isOpening {
@@ -427,90 +427,79 @@ struct SplashView: View {
                 endPoint: .bottomTrailing
             )
 
-            // Vertical Cedar Wood Grain + Kumiko Joinery + Bottom Louvers
+            // Exact PWA v4 Staggered Cedar Plank Panels + Bottom Ventilation Louvers
             Canvas { ctx, sz in
-                // Subtle wood grain lines
-                let grainCount = 14
+                let inset: CGFloat = 8
+                let innerW = sz.width - inset * 2
+                let louverTop = sz.height * 0.89
+                let panelAreaH = louverTop - inset
+
+                // Deep recessed cedar frame border
+                let frameRect = CGRect(x: inset, y: inset, width: innerW, height: sz.height - inset * 2)
+                ctx.stroke(Path(frameRect), with: .color(Color(hex: "#26140A").opacity(0.92)), lineWidth: 5)
+                ctx.stroke(Path(frameRect.insetBy(dx: 2.5, dy: 2.5)), with: .color(Color(hex: "#E5AF65").opacity(0.22)), lineWidth: 1)
+
+                // 6 rows of vertical staggered cedar wood planks (matching PWA v4 Hikido door)
+                let rows = 6
+                let rowH = panelAreaH / CGFloat(rows)
+                for r in 0..<rows {
+                    let y0 = inset + CGFloat(r) * rowH
+                    // Horizontal plank seam
+                    if r > 0 {
+                        var hSeam = Path()
+                        hSeam.move(to: CGPoint(x: inset + 3, y: y0))
+                        hSeam.addLine(to: CGPoint(x: sz.width - inset - 3, y: y0))
+                        ctx.stroke(hSeam, with: .color(Color(hex: "#241208").opacity(0.78)), lineWidth: 2.0)
+                        var hGlow = Path()
+                        hGlow.move(to: CGPoint(x: inset + 3, y: y0 + 1.5))
+                        hGlow.addLine(to: CGPoint(x: sz.width - inset - 3, y: y0 + 1.5))
+                        ctx.stroke(hGlow, with: .color(Color(hex: "#F2C57C").opacity(0.16)), lineWidth: 1.0)
+                    }
+
+                    // Staggered vertical plank joints (3 planks per row, alternating offset)
+                    let splits: [CGFloat] = (r % 2 == 0) ? [0.33, 0.67] : [0.24, 0.56, 0.82]
+                    for frac in splits {
+                        let x = inset + innerW * frac
+                        var vSeam = Path()
+                        vSeam.move(to: CGPoint(x: x, y: y0 + 1))
+                        vSeam.addLine(to: CGPoint(x: x, y: y0 + rowH - 1))
+                        ctx.stroke(vSeam, with: .color(Color(hex: "#231108").opacity(0.62)), lineWidth: 1.4)
+                    }
+
+                    // Subtle tonal plank variation
+                    if r % 2 == 1 {
+                        let shadeRect = CGRect(x: inset + 3, y: y0 + 1, width: innerW * 0.48, height: rowH - 2)
+                        ctx.fill(Path(shadeRect), with: .color(Color(hex: "#1E0F06").opacity(0.11)))
+                    }
+                }
+
+                // Fine vertical cedar grain lines
+                let grainCount = 16
                 for i in 1..<grainCount {
                     let x = sz.width * CGFloat(i) / CGFloat(grainCount)
                     var gp = Path()
-                    gp.move(to: CGPoint(x: x, y: 0))
-                    gp.addLine(to: CGPoint(x: x, y: sz.height))
-                    let alpha = (i % 3 == 0) ? 0.10 : 0.05
-                    ctx.stroke(gp, with: .color(Color(hex: "#2A1407").opacity(alpha)), lineWidth: 1.0)
+                    gp.move(to: CGPoint(x: x, y: inset))
+                    gp.addLine(to: CGPoint(x: x, y: louverTop))
+                    ctx.stroke(gp, with: .color(Color(hex: "#2A1407").opacity(i % 3 == 0 ? 0.10 : 0.045)), lineWidth: 0.9)
                 }
 
-                // Outer frame rails & stiles
-                let frameInset: CGFloat = 10
-                let frameRect = CGRect(x: frameInset, y: frameInset, width: sz.width - frameInset * 2, height: sz.height - frameInset * 2)
-                ctx.stroke(Path(frameRect), with: .color(Color(hex: "#2E190B").opacity(0.85)), lineWidth: 5)
-                ctx.stroke(Path(frameRect.insetBy(dx: 2.5, dy: 2.5)), with: .color(Color(hex: "#E8B670").opacity(0.22)), lineWidth: 1)
-
-                // Upper Transom Kumiko Grid (top 26% with warm backlit washi feel)
-                let transomBottom = sz.height * 0.28
-                let transomRect = CGRect(x: frameInset + 4, y: frameInset + 4, width: sz.width - (frameInset + 4) * 2, height: transomBottom - frameInset - 6)
-                ctx.fill(
-                    Path(transomRect),
-                    with: .linearGradient(
-                        Gradient(colors: [Color(hex: "#FCEBD0").opacity(0.26), Color(hex: "#E5AF65").opacity(0.14)]),
-                        startPoint: CGPoint(x: 0, y: transomRect.minY),
-                        endPoint: CGPoint(x: 0, y: transomRect.maxY)
-                    )
-                )
-                for r in 1...2 {
-                    let y = transomRect.minY + transomRect.height * CGFloat(r) / 3.0
-                    var rp = Path()
-                    rp.move(to: CGPoint(x: transomRect.minX, y: y))
-                    rp.addLine(to: CGPoint(x: transomRect.maxX, y: y))
-                    ctx.stroke(rp, with: .color(Color(hex: "#361E0E").opacity(0.8)), lineWidth: 2)
-                }
-                for c in 1...2 {
-                    let x = transomRect.minX + transomRect.width * CGFloat(c) / 3.0
-                    var cp = Path()
-                    cp.move(to: CGPoint(x: x, y: transomRect.minY))
-                    cp.addLine(to: CGPoint(x: x, y: transomRect.maxY))
-                    ctx.stroke(cp, with: .color(Color(hex: "#361E0E").opacity(0.8)), lineWidth: 2)
-                }
-
-                // Horizontal Mid-Rails dividing Upper Transom, Center Panel & Lower Louvers
-                let midRail1 = transomBottom
-                let midRail2 = sz.height * 0.68
-                for ry in [midRail1, midRail2] {
-                    let railRect = CGRect(x: frameInset, y: ry - 4, width: sz.width - frameInset * 2, height: 8)
-                    ctx.fill(Path(railRect), with: .color(Color(hex: "#341C0D")))
-                    var hl = Path()
-                    hl.move(to: CGPoint(x: railRect.minX, y: railRect.minY))
-                    hl.addLine(to: CGPoint(x: railRect.maxX, y: railRect.minY))
-                    ctx.stroke(hl, with: .color(Color(hex: "#F0C37C").opacity(0.28)), lineWidth: 1)
-                }
-
-                // Center Panel vertical decorative stiles
-                let centerTop = midRail1 + 6
-                let centerBottom = midRail2 - 6
-                let centerMidX = sz.width * 0.5
-                var cLine = Path()
-                cLine.move(to: CGPoint(x: centerMidX, y: centerTop))
-                cLine.addLine(to: CGPoint(x: centerMidX, y: centerBottom))
-                ctx.stroke(cLine, with: .color(Color(hex: "#3A200E").opacity(0.55)), lineWidth: 2)
-
-                // Lower Timber Louvers (hikido-louvers)
-                let louverTop = midRail2 + 10
-                let louverBottom = sz.height - frameInset - 8
-                let louverSteps = 8
+                // Bottom Horizontal Ventilation Louvers (exact PWA v4 detail)
+                let louverH = sz.height - inset - louverTop - 4
+                let louverSteps = 6
                 for i in 0..<louverSteps {
-                    let y = louverTop + (louverBottom - louverTop) * CGFloat(i) / CGFloat(louverSteps)
+                    let y = louverTop + 4 + louverH * CGFloat(i) / CGFloat(louverSteps)
                     var lp = Path()
-                    lp.move(to: CGPoint(x: frameInset + 8, y: y))
-                    lp.addLine(to: CGPoint(x: sz.width - frameInset - 8, y: y))
-                    ctx.stroke(lp, with: .color(Color(hex: "#231208").opacity(0.75)), lineWidth: 2.2)
+                    lp.move(to: CGPoint(x: inset + 6, y: y))
+                    lp.addLine(to: CGPoint(x: sz.width - inset - 6, y: y))
+                    ctx.stroke(lp, with: .color(Color(hex: "#1B0D06").opacity(0.88)), lineWidth: 2.6)
                     var lhl = Path()
-                    lhl.move(to: CGPoint(x: frameInset + 8, y: y + 2))
-                    lhl.addLine(to: CGPoint(x: sz.width - frameInset - 8, y: y + 2))
-                    ctx.stroke(lhl, with: .color(Color(hex: "#D59C55").opacity(0.22)), lineWidth: 1)
+                    lhl.move(to: CGPoint(x: inset + 6, y: y + 2))
+                    lhl.addLine(to: CGPoint(x: sz.width - inset - 6, y: y + 2))
+                    ctx.stroke(lhl, with: .color(Color(hex: "#C48A45").opacity(0.24)), lineWidth: 0.9)
                 }
             }
 
-            // Recessed Bronze-Gold Door Handle (Hikite) near the center seam
+                        // Recessed Bronze-Gold Door Handle (Hikite) near the center seam
             HStack {
                 if isLeft { Spacer() }
                 VStack {

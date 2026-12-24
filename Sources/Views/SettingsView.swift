@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var navPath = NavigationPath()
     @State private var showPresetsSheet: Bool = false
     @State private var showGuideSheet: Bool = false
+    @State private var showTagManager: Bool = false
     @State private var showImportJSONSheet: Bool = false
     @State private var showAccountSignInSheet: Bool = false
     @State private var signInProvider: String = "google"
@@ -71,7 +72,7 @@ struct SettingsView: View {
                             icon: "paintpalette.fill",
                             color: store.accentColor,
                             title: store.isThai ? "การแสดงผลและธีม" : "Appearance & Theme",
-                            subtitle: store.isThai ? "โหมดสี, ฟอนต์ไม่มีหัว 2 แบบ, สีหลัก" : "Theme, 2 sans fonts, accent color"
+                            subtitle: store.isThai ? "โหมดสี, IBM Plex Sans Thai / Prompt, สีหลัก" : "Theme, 2 sans fonts, accent color"
                         )
                     }
                     NavigationLink(value: Route.locale) {
@@ -104,6 +105,23 @@ struct SettingsView: View {
 
                 // Tools & Guide
                 Section {
+                    Button {
+                        showTagManager = true
+                    } label: {
+                        HStack {
+                            settingsRowLabel(
+                                icon: "tag.fill",
+                                color: .pink,
+                                title: store.isThai ? "จัดการ #แท็ก" : "Tag Manager",
+                                subtitle: store.isThai ? "\(store.customTags.count) แท็กที่ตั้งค่าไว้" : "\(store.customTags.count) custom tags"
+                            )
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     Button {
                         showPresetsSheet = true
                     } label: {
@@ -146,7 +164,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.7.0 (Build 11)")
+                            Text("Kura Native iOS v0.7.1 (Build 12)")
                                 .font(.subheadline.weight(.bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
                                 .font(.caption2)
@@ -190,6 +208,12 @@ struct SettingsView: View {
             KuraGuideSheet()
                 .environmentObject(store)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showTagManager) {
+            TagManagerSheet()
+                .environmentObject(store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showAccountSignInSheet) {
             AccountSignInSheet(provider: signInProvider)
@@ -436,28 +460,30 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker(store.isThai ? "รูปแบบตัวอักษร" : "Font Style", selection: $store.fontDesignStyle) {
-                    Text(store.isThai ? "Apple System (มาตรฐาน)" : "Apple System").tag("default")
-                    Text(store.isThai ? "Rounded (มนอุ่น)" : "Rounded Warm").tag("rounded")
+                Picker(store.isThai ? "ฟอนต์ไทย" : "Thai Font", selection: $store.fontDesignStyle) {
+                    Text("IBM Plex Sans Thai").tag("ibm_plex")
+                    Text("Prompt").tag("prompt")
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.isThai ? "ตัวอย่างตัวอักษรและตัวเลข" : "Font & Number Preview")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("10,433.30")
-                        .font(.system(size: 26, weight: .bold))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(store.fontDesignStyle == "prompt"
+                         ? (store.isThai ? "Prompt — โค้งมน นุ่มนวล อ่านสบาย" : "Prompt — Soft rounded geometric Thai")
+                         : (store.isThai ? "IBM Plex Sans Thai — คลีน ทันสมัยแบบแอปธนาคาร" : "IBM Plex Sans Thai — Crisp modern banking"))
+                        .font(store.appFont(size: 12, weight: .semibold))
+                        .foregroundStyle(store.accentColor)
+                    Text("10,232.80")
+                        .font(store.appFont(size: 28, weight: .bold))
                         .monospacedDigit()
-                    Text(store.isThai ? "กระเป๋าเงิน · รายรับ · รายจ่าย · เป้าหมายออม" : "Pockets · Income · Expense · Savings Goal")
-                        .font(.subheadline)
+                    Text(store.isThai ? "กระเป๋าเงิน · รายรับ · รายจ่าย · เป้าหมายออมเงิน" : "Pockets · Income · Expense · Savings Goal")
+                        .font(store.appFont(size: 15, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
             } header: {
-                Text(store.isThai ? "รูปแบบตัวอักษร (ไม่มีหัว)" : "Sans-Serif Typography")
+                Text(store.isThai ? "ฟอนต์ไทย (ฝังในแอป)" : "Bundled Thai Typography")
             }
 
             Section(store.isThai ? "สีหลักของแอป (Accent Color)" : "Primary Accent Color") {

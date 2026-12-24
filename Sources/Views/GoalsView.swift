@@ -64,6 +64,18 @@ struct GoalsView: View {
         filteredPortfolio.reduce(0) { $0 + $1.cost }
     }
 
+    private var totalPortfolioCurrentValue: Double {
+        filteredPortfolio.reduce(0) { $0 + $1.currentValue }
+    }
+
+    private var totalPortfolioPnL: Double {
+        totalPortfolioCurrentValue - totalDCACost
+    }
+
+    private var totalPortfolioPnLPct: Double {
+        totalDCACost > 0 ? (totalPortfolioPnL / totalDCACost) * 100.0 : 0
+    }
+
     private var uniqueAssetsCount: Int {
         Set(filteredPortfolio.map { $0.symbol.uppercased() }).count
     }
@@ -456,23 +468,50 @@ struct GoalsView: View {
                 Spacer()
             }
 
-            // Pure DCA KPI Card
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.isThai ? "ยอดลงทุนสะสม (DCA)" : "Total Invested (DCA)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text(KuraDateHelper.formatMoney(totalDCACost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(.title2.weight(.bold))
-                        .monospacedDigit()
-                        .foregroundStyle(store.accentColor)
+            // Portfolio Current Value + Cost + P&L KPI Card
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.isThai ? "มูลค่าพอร์ตปัจจุบัน" : "Current Portfolio Value")
+                            .font(store.appFont(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Text(KuraDateHelper.formatMoney(totalPortfolioCurrentValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 28, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.primary)
+                    }
+                    Spacer()
+                    let isGain = totalPortfolioPnL >= 0
+                    let pnlColor: Color = totalPortfolioPnL == 0 ? .secondary : (isGain ? Color(hex: "#10B981") : Color.red)
+                    VStack(alignment: .trailing, spacing: 3) {
+                        Text((isGain ? "+" : "") + KuraDateHelper.formatMoney(totalPortfolioPnL, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 13, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(pnlColor)
+                        Text(String(format: "%@%.2f%%", isGain ? "+" : "", totalPortfolioPnLPct))
+                            .font(store.appFont(size: 11, weight: .bold))
+                            .foregroundStyle(pnlColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(pnlColor.opacity(0.14), in: Capsule())
+                    }
                 }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(store.isThai ? "\(filteredPortfolio.count) ไม้" : "\(filteredPortfolio.count) buys")
-                        .font(.caption.weight(.bold))
-                    Text(store.isThai ? "\(uniqueAssetsCount) สินทรัพย์" : "\(uniqueAssetsCount) assets")
-                        .font(.caption2)
+
+                Divider()
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(store.isThai ? "ต้นทุนรวม (DCA)" : "Total Cost")
+                            .font(store.appFont(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text(KuraDateHelper.formatMoney(totalDCACost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 14, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(store.accentColor)
+                    }
+                    Spacer()
+                    Text(store.isThai ? "\(filteredPortfolio.count) ไม้ · \(uniqueAssetsCount) สินทรัพย์" : "\(filteredPortfolio.count) buys · \(uniqueAssetsCount) assets")
+                        .font(store.appFont(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -577,9 +616,25 @@ struct GoalsView: View {
                                                 .lineLimit(1)
                                         }
                                         Spacer()
-                                        Text(KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                            .font(.subheadline.weight(.bold))
-                                            .monospacedDigit()
+                                        let diff = item.currentValue - item.cost
+                                        let pct = item.cost > 0 ? (diff / item.cost) * 100.0 : 0
+                                        let gainColor: Color = diff == 0 ? .secondary : (diff > 0 ? Color(hex: "#10B981") : Color.red)
+                                        VStack(alignment: .trailing, spacing: 2) {
+                                            Text(KuraDateHelper.formatMoney(item.currentValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                .font(store.appFont(size: 14, weight: .bold))
+                                                .monospacedDigit()
+                                                .foregroundStyle(Color.primary)
+                                            HStack(spacing: 4) {
+                                                Text((store.isThai ? "ทุน " : "Cost ") + KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                    .font(store.appFont(size: 10, weight: .medium))
+                                                    .foregroundStyle(.secondary)
+                                                if abs(diff) > 0.005 {
+                                                    Text(String(format: "%@%.1f%%", diff >= 0 ? "+" : "", pct))
+                                                        .font(store.appFont(size: 10, weight: .bold))
+                                                        .foregroundStyle(gainColor)
+                                                }
+                                            }
+                                        }
                                     }
                                     .contentShape(Rectangle())
                                 }
@@ -589,9 +644,10 @@ struct GoalsView: View {
                                     editingPortfolio = item
                                 } label: {
                                     Image(systemName: "pencil")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 26, height: 26)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color.primary.opacity(0.75))
+                                        .frame(width: 34, height: 34)
+                                        .background(KuraPalette.canvas(for: scheme), in: Circle())
                                 }
                                 .buttonStyle(.plain)
 
@@ -599,9 +655,10 @@ struct GoalsView: View {
                                     store.deletePortfolioItem(id: item.id)
                                 } label: {
                                     Image(systemName: "trash")
-                                        .font(.caption)
-                                        .foregroundStyle(.red.opacity(0.8))
-                                        .frame(width: 26, height: 26)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color.red.opacity(0.85))
+                                        .frame(width: 34, height: 34)
+                                        .background(Color.red.opacity(0.10), in: Circle())
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -629,6 +686,7 @@ struct PortfolioEditorSheet: View {
     @State private var symbol: String = ""
     @State private var name: String = ""
     @State private var costText: String = ""
+    @State private var currentValueText: String = ""
     @State private var date: Date = Date()
     @State private var note: String = ""
 
@@ -637,7 +695,9 @@ struct PortfolioEditorSheet: View {
             Form {
                 TextField(store.isThai ? "สัญลักษณ์ (เช่น VOO, BTC, ทองคำ)" : "Symbol (e.g. VOO, BTC)", text: $symbol)
                 TextField(store.isThai ? "ชื่อสินทรัพย์ (ถ้ามี)" : "Asset name (optional)", text: $name)
-                TextField(store.isThai ? "ยอดเงินที่ลงทุน" : "Invested amount", text: $costText)
+                TextField(store.isThai ? "ต้นทุนที่ลงทุน" : "Invested cost", text: $costText)
+                    .keyboardType(.decimalPad)
+                TextField(store.isThai ? "มูลค่าปัจจุบัน (เว้นว่าง = เท่ากับต้นทุน)" : "Current market value (optional)", text: $currentValueText)
                     .keyboardType(.decimalPad)
                 DatePicker(store.isThai ? "วันที่ลงทุน" : "Date", selection: $date, displayedComponents: .date)
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
@@ -662,11 +722,13 @@ struct PortfolioEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isThai ? "บันทึก" : "Save") {
                         let c = Double(costText.replacingOccurrences(of: ",", with: "")) ?? 0
+                        let curParsed = Double(currentValueText.replacingOccurrences(of: ",", with: ""))
+                        let curVal = (curParsed != nil && (curParsed ?? 0) >= 0 && !currentValueText.trimmingCharacters(in: .whitespaces).isEmpty) ? curParsed! : c
                         if c > 0 {
                             if let editing {
-                                store.updatePortfolioItem(id: editing.id, symbol: symbol, name: name, date: date, cost: c, currentValue: c, note: note)
+                                store.updatePortfolioItem(id: editing.id, symbol: symbol, name: name, date: date, cost: c, currentValue: curVal, note: note)
                             } else {
-                                store.addPortfolioItem(symbol: symbol, name: name, date: date, cost: c, currentValue: c, note: note)
+                                store.addPortfolioItem(symbol: symbol, name: name, date: date, cost: c, currentValue: curVal, note: note)
                             }
                             dismiss()
                         }
@@ -680,6 +742,7 @@ struct PortfolioEditorSheet: View {
                     symbol = editing.symbol
                     name = editing.name
                     costText = String(format: "%.2f", editing.cost)
+                    currentValueText = String(format: "%.2f", editing.currentValue)
                     date = KuraDateHelper.date(from: editing.date)
                     note = editing.note ?? ""
                 }

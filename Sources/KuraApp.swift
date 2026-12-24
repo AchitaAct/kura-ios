@@ -23,7 +23,7 @@ struct KuraApp: App {
                 }
             }
             .preferredColorScheme(store.preferredColorScheme)
-            .fontDesign(store.fontDesign)
+            .font(store.appFont(size: 15, weight: .regular))
             .tint(store.accentColor)
         }
     }

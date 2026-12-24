@@ -395,9 +395,9 @@ struct PlanView: View {
     private var filteredDebts: [KuraDebt] {
         store.state.debts.filter { d in
             switch debtFilter {
-            case "owe": return !d.isSettled && d.direction != "owed" && !d.isInstallment
+            case "owe": return !d.isSettled && d.direction != "receivable" && !d.isInstallment
             case "installment": return !d.isSettled && d.isInstallment
-            case "owed": return !d.isSettled && d.direction == "owed"
+            case "owed": return !d.isSettled && d.direction == "receivable"
             case "settled": return d.isSettled
             default: return true
             }
@@ -421,7 +421,7 @@ struct PlanView: View {
                 emptyPlanCard(store.isThai ? "ไม่มีรายการหนี้สินในหมวดนี้" : "No debts in this filter")
             } else {
                 ForEach(filteredDebts) { debt in
-                    let isOwed = debt.direction == "owed"
+                    let isOwed = debt.direction == "receivable"
                     let accent: Color = debt.isSettled ? .secondary : (isOwed ? .green : .red)
                     let progress = debt.amount > 0 ? min(1.0, max(0.0, debt.paid / debt.amount)) : 1.0
 
@@ -719,7 +719,7 @@ struct DebtQuickActionSheet: View {
     var body: some View {
         NavigationStack {
             if let debt {
-                let isOwed = debt.direction == "owed"
+                let isOwed = debt.direction == "receivable"
                 Form {
                     Section {
                         HStack {
@@ -1021,7 +1021,7 @@ struct DebtEditorSheet: View {
                 if let editing {
                     name = editing.name
                     amountText = String(format: "%.0f", editing.amount)
-                    kind = editing.direction == "owed" ? "owed" : (editing.isInstallment ? "installment" : "owe")
+                    kind = editing.direction == "receivable" ? "owed" : (editing.isInstallment ? "installment" : "owe")
                     pocketId = editing.pocketId ?? store.state.pockets.first?.id ?? ""
                     note = editing.note ?? ""
                 } else {

@@ -652,147 +652,167 @@ struct OverviewView: View {
         }
     }
 
-    // View B: Authentic Apple Wallet Stack — Selected card pops UP to top featured slot,
-    // remaining cards fan cleanly underneath with zero overlapping hit-blocking.
+    // View B: True In-Place Apple Wallet Stack
+    // Cards stay in their exact natural order in one unified deck.
+    // Tapping ANY card pops/expands it RIGHT WHERE IT SITS, pushing cards below smoothly apart.
     private var pocketWalletStackView: some View {
         let pockets = displayedPockets
-        let frontId = activeStackPocketId ?? pockets.first?.id
-        let featured = pockets.first(where: { $0.id == frontId }) ?? pockets.first
-        let rest = pockets.filter { $0.id != featured?.id }
+        let expandedId = activeStackPocketId
+        let collapsedPeek: CGFloat = 58
+        let expandedHeight: CGFloat = 158
+        let expandedGapBelow: CGFloat = 14
 
-        return VStack(spacing: 12) {
-            if let card = featured {
-                let pColor = Color(hex: card.color)
-                let pct = store.totalBalance > 0 ? max(0, min(100, Int((card.balance / store.totalBalance) * 100))) : 0
+        // Compute dynamic Y offset for each card so the tapped card rises in-place
+        let offsets: [CGFloat] = {
+            var ys: [CGFloat] = []
+            var cursor: CGFloat = 0
+            for (idx, p) in pockets.enumerated() {
+                ys.append(cursor)
+                if expandedId == p.id {
+                    cursor += expandedHeight + (idx == pockets.count - 1 ? 0 : expandedGapBelow)
+                } else {
+                    cursor += collapsedPeek
+                }
+            }
+            return ys
+        }()
+
+        let totalHeight: CGFloat = {
+            guard !pockets.isEmpty else { return 0 }
+            let lastIdx = pockets.count - 1
+            let lastH: CGFloat = (expandedId == pockets[lastIdx].id) ? expandedHeight : 112
+            return offsets[lastIdx] + lastH
+        }()
+
+        return ZStack(alignment: .top) {
+            ForEach(Array(pockets.enumerated()), id: \.element.id) { idx, pocket in
+                let pColor = Color(hex: pocket.color)
+                let isExpanded = expandedId == pocket.id
+                let isLast = idx == pockets.count - 1
+                let pct = store.totalBalance > 0 ? max(0, min(100, Int((pocket.balance / store.totalBalance) * 100))) : 0
 
                 VStack(alignment: .leading, spacing: 0) {
+                    // Colored pass lip (always visible & tappable)
                     Rectangle()
                         .fill(pColor)
-                        .frame(height: 6)
+                        .frame(height: isExpanded ? 6 : 5)
 
                     VStack(alignment: .leading, spacing: 12) {
+                        // Top row (always visible in the peek lip)
                         HStack(spacing: 10) {
-                            Image(systemName: kuraSFSymbol(for: card.icon, pocketName: card.name))
-                                .font(.system(size: 16, weight: .bold))
+                            Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundStyle(pColor)
-                                .frame(width: 36, height: 36)
-                                .background(pColor.opacity(0.15), in: Circle())
+                                .frame(width: 32, height: 32)
+                                .background(pColor.opacity(0.16), in: Circle())
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(card.name)
-                                    .font(store.appFont(size: 16, weight: .bold))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(pocket.name)
+                                    .font(store.appFont(size: isExpanded ? 16 : 14, weight: .bold))
                                     .foregroundStyle(Color.primary)
                                     .lineLimit(1)
-                                Text(store.isThai ? "\(pct)% ของยอดเงินรวม" : "\(pct)% of total balance")
-                                    .font(store.appFont(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
+                                if isExpanded {
+                                    Text(store.isThai ? "\(pct)% ของยอดเงินรวม" : "\(pct)% of total balance")
+                                        .font(store.appFont(size: 11, weight: .medium))
+                                        .foregroundStyle(Color.secondary)
+                                        .transition(.opacity)
+                                }
                             }
 
                             Spacer()
 
-                            Button {
-                                editingPocket = card
-                            } label: {
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Color.primary.opacity(0.8))
-                                    .frame(width: 34, height: 34)
-                                    .background(KuraPalette.canvas(for: scheme), in: Circle())
+                            if !isExpanded {
+                                Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                    .font(store.appFont(size: 14, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
+                            } else {
+                                Button {
+                                    editingPocket = pocket
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color.primary.opacity(0.85))
+                                        .frame(width: 34, height: 34)
+                                        .background(KuraPalette.canvas(for: scheme), in: Circle())
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .transition(.scale.combined(with: .opacity))
                             }
-                            .buttonStyle(.plain)
                         }
 
-                        HStack(alignment: .firstTextBaseline) {
-                            KuraFlipPrivacyText(
-                                text: KuraDateHelper.formatMoney(card.balance, hideDecimals: store.state.hideDecimals, masked: false),
-                                isHidden: store.state.privacy,
-                                font: store.appFont(size: 26, weight: .bold),
-                                color: card.balance < 0 ? Color.red : Color.primary
-                            )
-                            Spacer()
-                            Button {
-                                selectedPocketSheetId = card.id
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(store.isThai ? "ดูรายละเอียด" : "Details")
-                                        .font(store.appFont(size: 12, weight: .bold))
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 10, weight: .bold))
+                        // Expanded pass body revealed smoothly in-place
+                        if isExpanded {
+                            HStack(alignment: .firstTextBaseline) {
+                                KuraFlipPrivacyText(
+                                    text: KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: false),
+                                    isHidden: store.state.privacy,
+                                    font: store.appFont(size: 26, weight: .bold),
+                                    color: pocket.balance < 0 ? Color.red : Color.primary
+                                )
+                                Spacer()
+                                Button {
+                                    selectedPocketSheetId = pocket.id
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(store.isThai ? "ดูรายละเอียด" : "Details")
+                                            .font(store.appFont(size: 12, weight: .bold))
+                                        Image(systemName: "chevron.right")
+                                            .font(.system(size: 10, weight: .bold))
+                                    }
+                                    .foregroundStyle(Color.white)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 8)
+                                    .background(pColor, in: Capsule())
+                                    .contentShape(Capsule())
                                 }
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .kuraLiquidCapsule(tint: pColor, interactive: true)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
-                    .padding(15)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 11)
+                    .padding(.bottom, isExpanded ? 14 : (isLast ? 14 : 52))
+
+                    Spacer(minLength: 0)
                 }
-                .background(KuraPalette.card(for: scheme))
+                .frame(maxWidth: .infinity, minHeight: isExpanded ? expandedHeight : 112, maxHeight: isExpanded ? expandedHeight : 112, alignment: .top)
+                .background(
+                    ZStack {
+                        KuraPalette.card(for: scheme)
+                        LinearGradient(
+                            colors: [pColor.opacity(isExpanded ? 0.16 : 0.08), Color.clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    }
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .strokeBorder(pColor.opacity(0.45), lineWidth: 1.3)
+                        .strokeBorder(isExpanded ? pColor.opacity(0.60) : KuraPalette.hairline(for: scheme), lineWidth: isExpanded ? 1.5 : 0.9)
                 )
-                .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.08), radius: 10, y: 4)
+                .shadow(
+                    color: Color.black.opacity(isExpanded ? (scheme == .dark ? 0.45 : 0.14) : (scheme == .dark ? 0.28 : 0.06)),
+                    radius: isExpanded ? 14 : 6,
+                    y: isExpanded ? 6 : -1
+                )
+                .scaleEffect(isExpanded ? 1.015 : 1.0, anchor: .top)
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 .onTapGesture {
-                    selectedPocketSheetId = card.id
-                }
-                .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-            }
-
-            if !rest.isEmpty {
-                VStack(spacing: -12) {
-                    ForEach(Array(rest.enumerated()), id: \.element.id) { idx, pocket in
-                        let pColor = Color(hex: pocket.color)
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                                activeStackPocketId = pocket.id
-                            }
-                        } label: {
-                            VStack(spacing: 0) {
-                                Rectangle()
-                                    .fill(pColor)
-                                    .frame(height: 4)
-                                HStack(spacing: 10) {
-                                    Image(systemName: kuraSFSymbol(for: pocket.icon, pocketName: pocket.name))
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundStyle(pColor)
-                                        .frame(width: 28, height: 28)
-                                        .background(pColor.opacity(0.14), in: Circle())
-                                    Text(pocket.name)
-                                        .font(store.appFont(size: 14, weight: .semibold))
-                                        .foregroundStyle(Color.primary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(store.appFont(size: 14, weight: .bold))
-                                        .monospacedDigit()
-                                        .foregroundStyle(pocket.balance < 0 ? Color.red : Color.primary)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.top, 10)
-                                .padding(.bottom, idx == rest.count - 1 ? 12 : 20)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .background(KuraPalette.card(for: scheme))
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 0.9)
-                            )
-                            .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.05), radius: 4, y: -1)
-                            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .zIndex(Double(idx))
+                    UIImpactFeedbackGenerator(style: isExpanded ? .soft : .light).impactOccurred()
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                        activeStackPocketId = isExpanded ? nil : pocket.id
                     }
                 }
+                .offset(y: offsets[idx])
+                .zIndex(isExpanded ? 100 : Double(idx))
             }
         }
+        .frame(height: totalHeight, alignment: .top)
+        .padding(.vertical, 4)
     }
 
     // View C: Clean Bank-Style Rows

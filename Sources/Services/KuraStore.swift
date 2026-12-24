@@ -45,6 +45,18 @@ final class KuraStore: ObservableObject {
             }
         }
     }
+    @Published var firebaseSession: KuraFirebaseSession? {
+        didSet {
+            if let s = firebaseSession, let data = try? JSONEncoder().encode(s) {
+                UserDefaults.standard.set(data, forKey: "kura_firebase_session")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "kura_firebase_session")
+            }
+        }
+    }
+    @Published var cloudAccountSyncStatus: String = ""
+    @Published var isCloudAccountSyncing: Bool = false
+    private var firebaseSyncDebounceTask: Task<Void, Never>? = nil
     @Published var localBackups: [KuraLocalBackupMeta] = []
     @Published var useBuddhistEra: Bool {
         didSet { UserDefaults.standard.set(useBuddhistEra, forKey: "kura_buddhist_era") }
@@ -111,6 +123,12 @@ final class KuraStore: ObservableObject {
             self.accountProfile = decodedAcc
         } else {
             self.accountProfile = KuraAccountProfile()
+        }
+        if let fbData = UserDefaults.standard.data(forKey: "kura_firebase_session"),
+           let decodedFB = try? JSONDecoder().decode(KuraFirebaseSession.self, from: fbData) {
+            self.firebaseSession = decodedFB
+        } else {
+            self.firebaseSession = nil
         }
         self.useBuddhistEra = UserDefaults.standard.object(forKey: "kura_buddhist_era") as? Bool ?? true
         self.use24HourTime = UserDefaults.standard.object(forKey: "kura_24h_time") as? Bool ?? true
@@ -239,8 +257,137 @@ final class KuraStore: ObservableObject {
         accountProfile.isSignedIn = true
     }
 
+    var hasFirebaseCloudSync: Bool {
+        firebaseSession != nil
+    }
+
     func signOutAccount() {
+        firebaseSyncDebounceTask?.cancel()
+        firebaseSyncDebounceTask = nil
+        firebaseSession = nil
+        cloudAccountSyncStatus = ""
         accountProfile = KuraAccountProfile()
+    }
+
+    func completeFirebaseSignIn(_ session: KuraFirebaseSession) async {
+        self.firebaseSession = session
+        signInAccount(provider: session.provider, displayName: session.displayName, email: session.email)
+        isCloudAccountSyncing = true
+        cloudAccountSyncStatus = isThai ? "กำลังซิงก์ข้อมูลบัญชีจากคลาวด์..." : "Syncing account from cloud..."
+
+        do {
+            let (activeSession, cloudDoc) = try await fetchCloudDocWithRefresh(session)
+            self.firebaseSession = activeSession
+
+            if let doc = cloudDoc {
+                var didRestoreSheetConfig = false
+                if let remoteURL = doc.gasUrl, !remoteURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    let localURL = self.gasURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if localURL.isEmpty {
+                        self.gasURL = remoteURL
+                        self.sheetSyncEnabled = doc.sheetSyncEnabled ?? true
+                        didRestoreSheetConfig = true
+                    }
+                }
+                if let remotePIN = doc.gasPin, !remotePIN.isEmpty {
+                    if self.gasPIN.isEmpty {
+                        self.gasPIN = remotePIN
+                        didRestoreSheetConfig = true
+                    }
+                }
+
+                if didRestoreSheetConfig && self.hasCloudSync {
+                    cloudAccountSyncStatus = isThai ? "กู้คืนลิงก์ Sheet และ PIN จากบัญชีแล้ว" : "Restored Sheet URL & PIN from account"
+                    await pullFromGoogleSheet()
+                } else if let remoteJSON = doc.kuraStateJSON,
+                          !remoteJSON.isEmpty,
+                          let data = remoteJSON.data(using: .utf8),
+                          let decodedState = try? JSONDecoder().decode(KuraLocalState.self, from: data),
+                          !self.hasCloudSync,
+                          self.state.txs.isEmpty {
+                    self.state = decodedState
+                    self.saveLocal()
+                    cloudAccountSyncStatus = isThai ? "กู้คืนข้อมูลจากคลาวด์เรียบร้อยแล้ว" : "Restored data from Kura Cloud"
+                } else {
+                    await syncAccountToFirebaseCloud()
+                }
+            } else {
+                await syncAccountToFirebaseCloud()
+            }
+        } catch {
+            cloudAccountSyncStatus = isThai
+                ? "เข้าสู่ระบบแล้ว (คลาวด์ยังไม่พร้อม: \(error.localizedDescription))"
+                : "Signed in (cloud sync pending: \(error.localizedDescription))"
+        }
+        isCloudAccountSyncing = false
+    }
+
+    private func fetchCloudDocWithRefresh(_ session: KuraFirebaseSession) async throws -> (KuraFirebaseSession, KuraFirebaseCloudDoc?) {
+        do {
+            let doc = try await KuraFirebaseService.shared.fetchUserCloudDoc(uid: session.uid, idToken: session.idToken)
+            return (session, doc)
+        } catch {
+            let refreshed = try await KuraFirebaseService.shared.refreshSession(session)
+            let doc = try await KuraFirebaseService.shared.fetchUserCloudDoc(uid: refreshed.uid, idToken: refreshed.idToken)
+            return (refreshed, doc)
+        }
+    }
+
+    func syncAccountToFirebaseCloud() async {
+        guard var session = firebaseSession else { return }
+        isCloudAccountSyncing = true
+        defer { isCloudAccountSyncing = false }
+
+        var encodedJSON: String? = nil
+        if let data = try? JSONEncoder().encode(state), data.count < 750_000 {
+            encodedJSON = String(data: data, encoding: .utf8)
+        }
+
+        do {
+            try await KuraFirebaseService.shared.saveUserCloudDoc(
+                uid: session.uid,
+                idToken: session.idToken,
+                gasUrl: gasURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                gasPin: gasPIN,
+                sheetSyncEnabled: sheetSyncEnabled,
+                stateJSON: encodedJSON
+            )
+            let tf = DateFormatter()
+            tf.dateFormat = "HH:mm"
+            let nowStr = tf.string(from: Date())
+            cloudAccountSyncStatus = isThai ? "ซิงก์ขึ้นคลาวด์แล้ว · \(nowStr)" : "Synced to Cloud · \(nowStr)"
+        } catch {
+            do {
+                session = try await KuraFirebaseService.shared.refreshSession(session)
+                self.firebaseSession = session
+                try await KuraFirebaseService.shared.saveUserCloudDoc(
+                    uid: session.uid,
+                    idToken: session.idToken,
+                    gasUrl: gasURL.trimmingCharacters(in: .whitespacesAndNewlines),
+                    gasPin: gasPIN,
+                    sheetSyncEnabled: sheetSyncEnabled,
+                    stateJSON: encodedJSON
+                )
+                let tf = DateFormatter()
+                tf.dateFormat = "HH:mm"
+                let nowStr = tf.string(from: Date())
+                cloudAccountSyncStatus = isThai ? "ซิงก์ขึ้นคลาวด์แล้ว · \(nowStr)" : "Synced to Cloud · \(nowStr)"
+            } catch {
+                cloudAccountSyncStatus = isThai
+                    ? "ซิงก์คลาวด์ไม่สำเร็จ: \(error.localizedDescription)"
+                    : "Cloud sync failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func scheduleFirebaseCloudSync() {
+        guard firebaseSession != nil else { return }
+        firebaseSyncDebounceTask?.cancel()
+        firebaseSyncDebounceTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            await syncAccountToFirebaseCloud()
+        }
     }
 
     var visiblePockets: [KuraPocket] {
@@ -605,6 +752,7 @@ final class KuraStore: ObservableObject {
         if hasCloudSync && hasHydratedFromCloud && !readOnlySheetSync {
             Task { await pushToGoogleSheet() }
         }
+        scheduleFirebaseCloudSync()
     }
 
     func setBillNotifications(enabled: Bool) async {

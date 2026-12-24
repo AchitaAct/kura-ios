@@ -29,6 +29,8 @@ struct SettingsView: View {
     @State private var importFeedback: String = ""
     @State private var copiedFeedback: String = ""
     @State private var googleAuthStatus: String = ""
+    @State private var isAuthenticating: Bool = false
+    @State private var showSignOutConfirm: Bool = false
     @State private var pendingRestoreMeta: KuraLocalBackupMeta? = nil
 
     var body: some View {
@@ -171,7 +173,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.7.4 (Build 15)")
+                            Text("Kura Native iOS v0.7.5 (Build 16)")
                                 .font(store.appFont(size: 14, weight: .bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
                                 .font(store.appFont(size: 11, weight: .regular))
@@ -290,13 +292,22 @@ struct SettingsView: View {
     }
 
     private var accountStatusSubtitle: String {
+        if store.accountProfile.isSignedIn {
+            if store.hasCloudSync {
+                return store.isThai ? "ซิงก์คลาวด์ + Google Sheet" : "Cloud Sync + Google Sheet"
+            }
+            if store.hasFirebaseCloudSync {
+                return store.isThai ? "สำรองบนคลาวด์อัตโนมัติ" : "Automatic Cloud Backup"
+            }
+            return store.accountProfile.email
+        }
         if store.hasCloudSync {
             if store.readOnlySheetSync {
-                return store.isThai ? "Google Sheet · โหมดอ่านอย่างเดียว (ปลอดภัย)" : "Google Sheet · Safe Read-Only Mode"
+                return store.isThai ? "Google Sheet · โหมดอ่านอย่างเดียว" : "Google Sheet · Safe Read-Only"
             }
             return store.isThai ? "เชื่อมต่อ Google Sheet แล้ว" : "Connected to Google Sheet"
         }
-        return store.isThai ? "โหมดใช้งานในเครื่อง (Offline)" : "Local Offline Mode"
+        return store.isThai ? "ยังไม่เข้าสู่ระบบ · เก็บในเครื่อง" : "Not signed in · Local only"
     }
 
     private func settingsRowLabel(icon: String, color: Color, title: String, subtitle: String) -> some View {
@@ -319,128 +330,244 @@ struct SettingsView: View {
         .padding(.vertical, 2)
     }
 
-    // MARK: - Sub-Page 1: บัญชีและการเชื่อมต่อ (Account & Optional Google Sheet Sync)
+    // MARK: - Sub-Page 1: บัญชีและการเชื่อมต่อ (Consumer Account & Cloud Sync)
+
+    private var accountInitials: String {
+        let name = store.accountProfile.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let first = name.first {
+            return String(first).uppercased()
+        }
+        return "K"
+    }
+
+    private func triggerGoogleFirebaseSignIn() {
+        let cid = KuraFirebaseService.shared.clientId
+        isAuthenticating = true
+        googleAuthStatus = store.isThai ? "กำลังเปิดหน้าเข้าสู่ระบบ Google..." : "Opening Google Sign-In..."
+        KuraGoogleOAuthLauncher.shared.startSignIn(clientID: cid) { result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let info):
+                    googleAuthStatus = store.isThai ? "กำลังเชื่อมต่อบัญชี Kura Cloud..." : "Connecting to Kura Cloud..."
+                    Task {
+                        do {
+                            let fbSession = try await KuraFirebaseService.shared.signInWithGoogle(
+                                idToken: info.idToken,
+                                accessToken: info.accessToken,
+                                fallbackName: info.name,
+                                fallbackEmail: info.email
+                            )
+                            await store.completeFirebaseSignIn(fbSession)
+                            googleAuthStatus = ""
+                        } catch {
+                            googleAuthStatus = error.localizedDescription
+                        }
+                        isAuthenticating = false
+                    }
+                case .failure(let err):
+                    isAuthenticating = false
+                    let nsErr = err as NSError
+                    if nsErr.domain == ASWebAuthenticationSessionErrorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                        googleAuthStatus = ""
+                    } else {
+                        googleAuthStatus = err.localizedDescription
+                    }
+                }
+            }
+        }
+    }
 
     private var accountSubPage: some View {
         List {
+            // Section 1: Consumer-Grade Profile / Sign-In Card
             Section {
                 if store.accountProfile.isSignedIn {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.largeTitle)
-                            .foregroundStyle(store.accentColor)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(store.accountProfile.displayName)
-                                .font(store.appFont(size: 17, weight: .bold))
-                            Text(store.accountProfile.email)
-                                .font(store.appFont(size: 12, weight: .regular))
-                                .foregroundStyle(.secondary)
-                            Text(store.isThai ? "เชื่อมต่อแล้ว: \(store.accountProfile.linkedProviders.joined(separator: ", "))" : "Linked: \(store.accountProfile.linkedProviders.joined(separator: ", "))")
-                                .font(store.appFont(size: 11, weight: .regular))
-                                .foregroundStyle(store.accentColor)
-                        }
-                    }
-                    .padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 14) {
+                            ZStack {
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [store.accentColor, store.accentColor.opacity(0.72)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 54, height: 54)
+                                Text(accountInitials)
+                                    .font(store.appFont(size: 22, weight: .bold))
+                                    .foregroundStyle(Color.white)
+                            }
 
-                    Button {
-                        signInProvider = store.accountProfile.linkedProviders.contains("google") ? "email" : "google"
-                        showAccountSignInSheet = true
-                    } label: {
-                        Label(store.isThai ? "ผูกบัญชีเพิ่มเติม (Google / Email)" : "Link Another Account", systemImage: "link.badge.plus")
-                    }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(store.accountProfile.displayName)
+                                    .font(store.appFont(size: 17, weight: .bold))
+                                    .foregroundStyle(Color.primary)
+                                Text(store.accountProfile.email)
+                                    .font(store.appFont(size: 13, weight: .regular))
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
 
-                    Button(role: .destructive) {
-                        store.signOutAccount()
-                    } label: {
-                        Label(store.isThai ? "ออกจากระบบ" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                } else {
-                    Button {
-                        let cid = store.googleOAuthClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let activeCID = cid.isEmpty ? "649348467159-244r67pl19ke4plt5c3afmvepd4j00fp.apps.googleusercontent.com" : cid
-                        googleAuthStatus = store.isThai ? "กำลังเปิดหน้าเข้าสู่ระบบ Google..." : "Opening Google Sign-In..."
-                        KuraGoogleOAuthLauncher.shared.startSignIn(clientID: activeCID) { result in
-                            DispatchQueue.main.async {
-                                switch result {
-                                case .success(let info):
-                                    googleAuthStatus = ""
-                                    store.signInAccount(provider: "google", displayName: info.name, email: info.email)
-                                case .failure(let err):
-                                    let nsErr = err as NSError
-                                    if nsErr.domain == ASWebAuthenticationSessionErrorDomain && nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-                                        googleAuthStatus = ""
+                                HStack(spacing: 5) {
+                                    if store.isCloudAccountSyncing {
+                                        ProgressView()
+                                            .scaleEffect(0.7)
                                     } else {
-                                        googleAuthStatus = err.localizedDescription
+                                        Image(systemName: store.hasFirebaseCloudSync ? "checkmark.icloud.fill" : "icloud")
+                                            .font(.caption2)
                                     }
+                                    Text(store.isCloudAccountSyncing
+                                         ? (store.isThai ? "กำลังซิงก์คลาวด์..." : "Syncing...")
+                                         : (store.hasFirebaseCloudSync
+                                            ? (store.isThai ? "สำรองบนคลาวด์อัตโนมัติ" : "Cloud Sync Active")
+                                            : (store.isThai ? "บัญชีในเครื่อง" : "Local Profile")))
+                                        .font(store.appFont(size: 11, weight: .semibold))
+                                }
+                                .foregroundStyle(store.hasFirebaseCloudSync ? Color.green : store.accentColor)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3)
+                                .background((store.hasFirebaseCloudSync ? Color.green : store.accentColor).opacity(0.12), in: Capsule())
+                                .padding(.top, 2)
+                            }
+                            Spacer(minLength: 0)
+                        }
+
+                        Text(store.hasCloudSync
+                             ? (store.isThai ? "บัญชีนี้จดจำลิงก์ Google Sheet, รหัส PIN และสำรองข้อมูลอัตโนมัติเมื่อเปลี่ยนเครื่อง" : "Automatically saves your Sheet URL, PIN, and backups across devices.")
+                             : (store.isThai ? "ข้อมูลกระเป๋า รายการ บิล และเป้าหมายของคุณจะถูกสำรองขึ้นคลาวด์อัตโนมัติ แม้ไม่ได้ใช้ Google Sheet" : "Your pockets, transactions, bills, and goals are automatically backed up to the cloud — no Google Sheet required."))
+                            .font(store.appFont(size: 12, weight: .regular))
+                            .foregroundStyle(Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 6)
+
+                    if store.hasFirebaseCloudSync {
+                        Button {
+                            Task { await store.syncAccountToFirebaseCloud() }
+                        } label: {
+                            HStack {
+                                Label(store.isThai ? "ซิงก์ข้อมูลขึ้นคลาวด์ตอนนี้" : "Sync to Cloud Now", systemImage: "arrow.triangle.2.circlepath.icloud")
+                                    .font(store.appFont(size: 14, weight: .medium))
+                                Spacer()
+                                if store.isCloudAccountSyncing {
+                                    ProgressView()
                                 }
                             }
                         }
-                    } label: {
-                        Label(store.isThai ? "เข้าสู่ระบบด้วย Google" : "Continue with Google", systemImage: "g.circle.fill")
+                        .disabled(store.isCloudAccountSyncing)
                     }
 
-                    if !googleAuthStatus.isEmpty {
-                        Text(googleAuthStatus)
+                    if !store.cloudAccountSyncStatus.isEmpty {
+                        Text(store.cloudAccountSyncStatus)
                             .font(store.appFont(size: 12, weight: .regular))
                             .foregroundStyle(Color.secondary)
                     }
 
-                    Button {
-                        signInProvider = "email"
-                        showAccountSignInSheet = true
+                    Button(role: .destructive) {
+                        showSignOutConfirm = true
                     } label: {
-                        Label(store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Continue with Email", systemImage: "envelope.fill")
+                        Label(store.isThai ? "ออกจากระบบ" : "Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
+                            .font(store.appFont(size: 14, weight: .medium))
                     }
+                } else {
+                    VStack(spacing: 14) {
+                        VStack(spacing: 6) {
+                            Image(systemName: "icloud.and.arrow.up.fill")
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundStyle(store.accentColor)
+                                .frame(width: 60, height: 60)
+                                .background(store.accentColor.opacity(0.12), in: Circle())
 
-                    HStack {
-                        Label(store.isThai ? "Apple / iCloud Sync" : "Apple / iCloud Sync", systemImage: "apple.logo")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(store.isThai ? "เปิดก่อนขึ้น App Store" : "App Store Release")
-                            .font(store.appFont(size: 11, weight: .regular))
-                            .foregroundStyle(.secondary)
+                            Text(store.isThai ? "ซิงก์และสำรองข้อมูลอัตโนมัติ" : "Automatic Cloud Backup")
+                                .font(store.appFont(size: 17, weight: .bold))
+                                .foregroundStyle(Color.primary)
+
+                            Text(store.isThai
+                                 ? "เข้าสู่ระบบเพื่อเก็บข้อมูลข้ามเครื่องและกู้คืนอัตโนมัติ ใช้งานได้ทันทีแม้ไม่ได้ผูก Google Sheet"
+                                 : "Sign in to back up and restore your data across devices — works seamlessly with or without Google Sheet.")
+                                .font(store.appFont(size: 12.5, weight: .regular))
+                                .foregroundStyle(Color.secondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 4)
+
+                        VStack(spacing: 10) {
+                            Button {
+                                triggerGoogleFirebaseSignIn()
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isAuthenticating {
+                                        ProgressView()
+                                            .tint(.white)
+                                    } else {
+                                        Image(systemName: "g.circle.fill")
+                                            .font(.title3)
+                                    }
+                                    Text(store.isThai ? "ดำเนินการต่อด้วย Google" : "Continue with Google")
+                                        .font(store.appFont(size: 15, weight: .semibold))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .foregroundStyle(Color.white)
+                                .background(store.accentColor, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isAuthenticating)
+
+                            Button {
+                                signInProvider = "email"
+                                showAccountSignInSheet = true
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "envelope.fill")
+                                        .font(.subheadline)
+                                    Text(store.isThai ? "เข้าสู่ระบบ / สมัครด้วยอีเมล" : "Sign In or Sign Up with Email")
+                                        .font(store.appFont(size: 14, weight: .semibold))
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .foregroundStyle(Color.primary)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isAuthenticating)
+                        }
+
+                        if !googleAuthStatus.isEmpty {
+                            Text(googleAuthStatus)
+                                .font(store.appFont(size: 12, weight: .regular))
+                                .foregroundStyle(Color.secondary)
+                                .multilineTextAlignment(.center)
+                        }
                     }
+                    .padding(.vertical, 6)
                 }
-            } header: {
-                Text(store.isThai ? "บัญชีผู้ใช้ Kura" : "Kura Account")
-                DisclosureGroup(store.isThai ? "ตั้งค่า Google OAuth จริง (ไม่บังคับ)" : "Google OAuth Client ID (Optional)") {
-                    TextField("xxxx.apps.googleusercontent.com", text: $store.googleOAuthClientID)
-                        .font(store.appFont(size: 12, weight: .regular))
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                    Text(store.isThai
-                         ? "ใส่ iOS OAuth Client ID จาก Google Cloud ของคุณเพื่อให้ปุ่ม Google เปิดหน้าล็อกอิน Google จริง"
-                         : "Paste your Google Cloud iOS OAuth Client ID to open the real Google Sign-In browser sheet.")
-                        .font(store.appFont(size: 11, weight: .regular))
-                        .foregroundStyle(Color.secondary)
-                }
-            } footer: {
-                Text(store.isThai
-                     ? "จดจำข้อมูลและตั้งค่าของบัญชีบนเครื่อง และสามารถผูกหลายบัญชีพร้อมกันได้"
-                     : "Remembers your profile and settings locally, with multi-account linking.")
             }
 
+            // Section 2: Google Sheet (Optional / Power Users)
             Section {
                 Toggle(isOn: $store.sheetSyncEnabled) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(store.isThai ? "เชื่อมต่อ Google Sheet (ทางเลือก)" : "Google Sheet Sync (Optional)")
+                        Text(store.isThai ? "เชื่อมต่อ Google Sheet" : "Connect Google Sheet")
                             .font(store.appFont(size: 14, weight: .medium))
-                        Text(store.isThai ? "ปิดได้หากต้องการเก็บข้อมูลเฉพาะในเครื่อง" : "Turn off to keep data local-only")
+                        Text(store.isThai ? "ไม่บังคับ — สำหรับผู้ที่ต้องการซิงก์กับสเปรดชีตเดิม" : "Optional — sync two-way with your personal spreadsheet")
                             .font(store.appFont(size: 11, weight: .regular))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
 
                 if store.sheetSyncEnabled {
                     Toggle(isOn: $store.readOnlySheetSync) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(store.isThai ? "โหมดทดลอง (อ่านอย่างเดียว)" : "Safe Read-Only Mode")
+                            Text(store.isThai ? "โหมดอ่านอย่างเดียว (ปลอดภัย)" : "Safe Read-Only Mode")
                                 .font(store.appFont(size: 14, weight: .medium))
                             Text(store.isThai
-                                 ? "เปิดอยู่ = ดึงข้อมูลมาดูได้ แต่จะไม่เขียนทับ Google Sheet จริงจนกว่าจะปิด"
-                                 : "ON = Pull only, blocks overwriting your live Google Sheet")
+                                 ? "เปิดอยู่ = ดึงข้อมูลมาดูได้อย่างเดียว ไม่เขียนทับ Sheet จริง"
+                                 : "ON = Pull only, prevents overwriting your live Sheet")
                                 .font(store.appFont(size: 11, weight: .regular))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.secondary)
                         }
                     }
 
@@ -452,10 +579,15 @@ struct SettingsView: View {
                     SecureField(store.isThai ? "รหัส PIN (ถ้ามี)" : "PIN (optional)", text: $store.gasPIN)
 
                     Button {
-                        Task { await store.pullFromGoogleSheet() }
+                        Task {
+                            await store.pullFromGoogleSheet()
+                            if store.hasFirebaseCloudSync {
+                                await store.syncAccountToFirebaseCloud()
+                            }
+                        }
                     } label: {
                         HStack {
-                            Label(store.isThai ? "ดึงข้อมูลล่าสุดจาก Sheet" : "Pull Latest from Sheet", systemImage: "icloud.and.arrow.down")
+                            Label(store.isThai ? "บันทึกและดึงข้อมูลจาก Sheet" : "Save & Pull from Sheet", systemImage: "icloud.and.arrow.down")
                             Spacer()
                             if store.isSyncing { ProgressView() }
                         }
@@ -463,7 +595,12 @@ struct SettingsView: View {
                     .disabled(store.gasURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isSyncing)
 
                     Button {
-                        Task { await store.pushToGoogleSheet() }
+                        Task {
+                            await store.pushToGoogleSheet()
+                            if store.hasFirebaseCloudSync {
+                                await store.syncAccountToFirebaseCloud()
+                            }
+                        }
                     } label: {
                         Label(store.isThai ? "ส่งข้อมูลขึ้น Sheet" : "Push to Sheet", systemImage: "icloud.and.arrow.up")
                     }
@@ -472,11 +609,17 @@ struct SettingsView: View {
                     if !store.lastSyncMessage.isEmpty {
                         Text(store.lastSyncMessage)
                             .font(store.appFont(size: 12, weight: .regular))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.secondary)
                     }
                 }
             } header: {
-                Text(store.isThai ? "ซิงก์ Google Sheet" : "Google Sheet Sync")
+                Text(store.isThai ? "Google Sheet (สำหรับผู้ใช้เดิม / ขั้นสูง)" : "Google Sheet (Advanced / Existing Users)")
+            } footer: {
+                if store.hasFirebaseCloudSync && store.sheetSyncEnabled {
+                    Text(store.isThai
+                         ? "ลิงก์ Sheet และรหัส PIN จะถูกบันทึกผูกไว้กับบัญชีของคุณโดยอัตโนมัติ"
+                         : "Your Sheet URL and PIN are automatically saved to your signed-in account.")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -484,6 +627,16 @@ struct SettingsView: View {
         .background(KuraAmbientBackdrop())
         .navigationTitle(store.isThai ? "บัญชีและการเชื่อมต่อ" : "Account & Sync")
         .navigationBarTitleDisplayMode(.inline)
+        .alert(store.isThai ? "ออกจากระบบ?" : "Sign Out?", isPresented: $showSignOutConfirm) {
+            Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+            Button(store.isThai ? "ออกจากระบบ" : "Sign Out", role: .destructive) {
+                store.signOutAccount()
+            }
+        } message: {
+            Text(store.isThai
+                 ? "ข้อมูลที่บันทึกไว้ในเครื่องจะยังคงอยู่ แต่จะหยุดซิงก์ขึ้นคลาวด์จนกว่าจะเข้าสู่ระบบใหม่"
+                 : "Local data stays on this device, but cloud sync pauses until you sign in again.")
+        }
     }
 
     // MARK: - Sub-Page 2: การแสดงผลและธีม (Theme, 2 Sans Fonts, Accent Color — No Fake Glass Slider)
@@ -754,89 +907,114 @@ struct AccountSignInSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let provider: String
+    @State private var isSignUp: Bool = false
     @State private var displayName: String = ""
     @State private var email: String = ""
-    @State private var oauthStatus: String = ""
+    @State private var password: String = ""
+    @State private var authError: String = ""
+    @State private var isSubmitting: Bool = false
+
+    private var canSubmit: Bool {
+        let em = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        return em.contains("@") && password.count >= 6 && !isSubmitting
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                if provider == "google" {
-                    Section(store.isThai ? "Google OAuth (เปิดหน้าล็อกอิน Google จริง)" : "Real Google Sign-In (OAuth)") {
-                        TextField("iOS Client ID (xxx.apps.googleusercontent.com)", text: $store.googleOAuthClientID)
-                            .font(store.appFont(size: 12, weight: .regular))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                Section {
+                    Picker(store.isThai ? "โหมด" : "Mode", selection: $isSignUp) {
+                        Text(store.isThai ? "เข้าสู่ระบบ" : "Sign In").tag(false)
+                        Text(store.isThai ? "สมัครสมาชิกใหม่" : "Create Account").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                }
 
-                        Button {
-                            let cid = store.googleOAuthClientID.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !cid.isEmpty else {
-                                oauthStatus = store.isThai ? "กรุณาวาง Google iOS Client ID ก่อน หรือกรอกชื่อ-อีเมลด้านล่าง" : "Enter Google iOS Client ID first, or sign in below."
-                                return
-                            }
-                            oauthStatus = store.isThai ? "กำลังเปิดหน้า Google..." : "Opening Google..."
-                            KuraGoogleOAuthLauncher.shared.startSignIn(clientID: cid) { result in
-                                DispatchQueue.main.async {
-                                    switch result {
-                                    case .success(let info):
-                                        store.signInAccount(provider: "google", displayName: info.name, email: info.email)
-                                        dismiss()
-                                    case .failure(let err):
-                                        oauthStatus = err.localizedDescription
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label(store.isThai ? "เปิดหน้าเข้าสู่ระบบ Google" : "Open Google Sign-In", systemImage: "safari.fill")
-                                .font(store.appFont(size: 14, weight: .bold))
-                                .foregroundStyle(store.accentColor)
-                        }
+                Section {
+                    if isSignUp {
+                        TextField(store.isThai ? "ชื่อที่แสดง (เช่น Act)" : "Display Name", text: $displayName)
+                            .textContentType(.name)
+                    }
+                    TextField(store.isThai ? "อีเมล" : "Email", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField(store.isThai ? "รหัสผ่าน (อย่างน้อย 6 ตัวอักษร)" : "Password (6+ characters)", text: $password)
+                        .textContentType(isSignUp ? .newPassword : .password)
+                } footer: {
+                    Text(store.isThai
+                         ? "บัญชีนี้ใช้สำหรับสำรองข้อมูล Kura ขึ้นคลาวด์อัตโนมัติและกู้คืนข้ามเครื่อง"
+                         : "Used to automatically back up and restore your Kura data across devices.")
+                }
 
-                        if !oauthStatus.isEmpty {
-                            Text(oauthStatus)
-                                .font(store.appFont(size: 11, weight: .regular))
-                                .foregroundStyle(Color.secondary)
-                        }
+                if !authError.isEmpty {
+                    Section {
+                        Text(authError)
+                            .font(store.appFont(size: 13, weight: .medium))
+                            .foregroundStyle(Color.red)
                     }
                 }
 
-                Section(provider == "google"
-                        ? (store.isThai ? "หรือกรอกโปรไฟล์บัญชีในเครื่อง" : "Or Sign In Locally")
-                        : (store.isThai ? "ข้อมูลบัญชีอีเมล" : "Email Account Info")) {
-                    TextField(store.isThai ? "ชื่อที่แสดง (เช่น Act)" : "Display name", text: $displayName)
-                    TextField(store.isThai ? "อีเมล (เช่น name@gmail.com)" : "Email address", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                Section {
+                    Button {
+                        submitEmailAuth()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text(isSignUp
+                                     ? (store.isThai ? "สร้างบัญชีและเริ่มซิงก์" : "Create Account")
+                                     : (store.isThai ? "เข้าสู่ระบบ" : "Sign In"))
+                                    .font(store.appFont(size: 15, weight: .semibold))
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 6)
+                        .foregroundStyle(Color.white)
+                    }
+                    .listRowBackground(canSubmit ? store.accentColor : Color.secondary.opacity(0.3))
+                    .disabled(!canSubmit)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
-            .navigationTitle(provider == "google" ? "Google Account" : (store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Email Sign In"))
+            .navigationTitle(isSignUp
+                             ? (store.isThai ? "สมัครสมาชิก Kura" : "Create Kura Account")
+                             : (store.isThai ? "เข้าสู่ระบบด้วยอีเมล" : "Sign In with Email"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(store.isThai ? "ยกเลิก" : "Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(store.isThai ? "เข้าสู่ระบบ" : "Sign In") {
-                        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let cleanName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if store.accountProfile.isSignedIn {
-                            store.linkAccountProvider(provider, displayName: cleanName, email: cleanEmail)
-                        } else {
-                            store.signInAccount(provider: provider, displayName: cleanName, email: cleanEmail)
-                        }
-                        dismiss()
-                    }
-                    .fontWeight(.semibold)
-                    .disabled(email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
             }
-            .onAppear {
-                displayName = store.accountProfile.displayName
-                email = store.accountProfile.email
+        }
+    }
+
+    private func submitEmailAuth() {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        authError = ""
+        isSubmitting = true
+        Task {
+            do {
+                let session = try await KuraFirebaseService.shared.signInWithEmail(
+                    email: cleanEmail,
+                    password: password,
+                    isSignUp: isSignUp,
+                    displayName: cleanName
+                )
+                await store.completeFirebaseSignIn(session)
+                dismiss()
+            } catch {
+                authError = error.localizedDescription
             }
+            isSubmitting = false
         }
     }
 }
@@ -848,6 +1026,8 @@ final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationCo
     struct OAuthResult {
         let name: String
         let email: String
+        let idToken: String?
+        let accessToken: String
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
@@ -911,7 +1091,6 @@ final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationCo
                 return
             }
 
-            // Exchange authorization code + PKCE verifier for access_token
             self.exchangeCodeForUserInfo(code: code, clientID: clientID, redirectURI: redirectURI, verifier: verifier, completion: completion)
         }
         session.presentationContextProvider = self
@@ -947,8 +1126,8 @@ final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationCo
                 completion(.failure(NSError(domain: "KuraOAuth", code: -3, userInfo: [NSLocalizedDescriptionKey: errMsg])))
                 return
             }
+            let idToken = json["id_token"] as? String
 
-            // Fetch real Google user profile (name + email)
             var infoReq = URLRequest(url: URL(string: "https://www.googleapis.com/oauth2/v3/userinfo")!)
             infoReq.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
             URLSession.shared.dataTask(with: infoReq) { uData, _, uErr in
@@ -960,9 +1139,9 @@ final class KuraGoogleOAuthLauncher: NSObject, ASWebAuthenticationPresentationCo
                    let uJson = try? JSONSerialization.jsonObject(with: uData) as? [String: Any] {
                     let email = (uJson["email"] as? String) ?? "google-user@gmail.com"
                     let name = (uJson["name"] as? String) ?? (email.components(separatedBy: "@").first ?? "Google User")
-                    completion(.success(OAuthResult(name: name, email: email)))
+                    completion(.success(OAuthResult(name: name, email: email, idToken: idToken, accessToken: accessToken)))
                 } else {
-                    completion(.success(OAuthResult(name: "Google User", email: "google-account@gmail.com")))
+                    completion(.success(OAuthResult(name: "Google User", email: "google-account@gmail.com", idToken: idToken, accessToken: accessToken)))
                 }
             }.resume()
         }.resume()

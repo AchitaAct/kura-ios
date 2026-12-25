@@ -54,17 +54,27 @@ struct GoalsView: View {
 
     private var filteredPortfolio: [KuraPortfolioItem] {
         let sorted = store.state.portfolio.enumerated().sorted { a, b in
-            let da = a.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
-            let db = b.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
-            if da.isEmpty != db.isEmpty { return !da.isEmpty }
-            if da != db { return da > db }
-            return a.offset < b.offset
+            let da = KuraDateHelper.parsedDate(from: a.element.date)
+            let db = KuraDateHelper.parsedDate(from: b.element.date)
+            switch (da, db) {
+            case let (d1?, d2?):
+                if d1 != d2 { return d1 > d2 }
+                return a.offset < b.offset
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return a.offset < b.offset
+            }
         }.map { $0.element }
         if portfolioRange == "all" { return sorted }
         let months = portfolioRange == "3m" ? -3 : -12
         let cutoffDate = Calendar(identifier: .gregorian).date(byAdding: .month, value: months, to: Date()) ?? Date()
-        let cutoffISO = KuraDateHelper.isoString(from: cutoffDate)
-        return sorted.filter { !$0.date.isEmpty && $0.date >= cutoffISO }
+        return sorted.filter { item in
+            guard let d = KuraDateHelper.parsedDate(from: item.date) else { return false }
+            return d >= cutoffDate
+        }
     }
 
     private var totalDCACost: Double {
@@ -96,8 +106,8 @@ struct GoalsView: View {
     private var cumulativePoints: [CumulativePoint] {
         var byDay: [String: Double] = [:]
         for item in filteredPortfolio {
-            let d = String(item.date.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
-            guard KuraDateHelper.parsedDate(from: d) != nil else { continue }
+            guard let dt = KuraDateHelper.parsedDate(from: item.date) else { continue }
+            let d = KuraDateHelper.isoString(from: dt)
             byDay[d, default: 0] += item.cost
         }
         let sortedDays = byDay.keys.sorted()
@@ -730,6 +740,7 @@ struct PortfolioEditorSheet: View {
                     .keyboardType(.decimalPad)
                 DatePicker(store.isThai ? "วันที่ลงทุน" : "Date", selection: $date, displayedComponents: .date)
                     .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                    .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
 
                 if let editing {

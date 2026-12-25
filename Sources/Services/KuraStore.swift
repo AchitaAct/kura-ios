@@ -57,6 +57,7 @@ final class KuraStore: ObservableObject {
     @Published var cloudAccountSyncStatus: String = ""
     @Published var isCloudAccountSyncing: Bool = false
     private var firebaseSyncDebounceTask: Task<Void, Never>? = nil
+    private var sheetPushDebounceTask: Task<Void, Never>? = nil
     @Published var localBackups: [KuraLocalBackupMeta] = []
     @Published var useBuddhistEra: Bool {
         didSet { UserDefaults.standard.set(useBuddhistEra, forKey: "kura_buddhist_era") }
@@ -225,19 +226,7 @@ final class KuraStore: ObservableObject {
     }
 
     func checkSideStoreUpdate() async {
-        guard let url = URL(string: "https://achitaact.github.io/kura-ios/source.json") else { return }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let apps = json["apps"] as? [[String: Any]],
-              let firstApp = apps.first,
-              let remoteVer = firstApp["version"] as? String else { return }
-        let localVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-        if remoteVer.compare(localVer, options: .numeric) == .orderedDescending {
-            self.availableAppUpdateVersion = remoteVer
-        }
+        await checkForSideStoreUpdate()
     }
 
     func performBackgroundLaunchSync() async {
@@ -481,6 +470,8 @@ final class KuraStore: ObservableObject {
                     bal -= tx.amount
                 } else if tx.type == "expense" {
                     bal += tx.amount
+                } else if tx.type == "transfer", (tx.toPocketId?.isEmpty ?? true), let signed = tx.signedAmount {
+                    bal -= signed
                 }
             }
         }
@@ -629,6 +620,7 @@ final class KuraStore: ObservableObject {
 
     func deleteBudget(id: String) {
         state.budgets.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -701,19 +693,23 @@ final class KuraStore: ObservableObject {
         }
     }
 
-    /// Transactions sorted newest-first by ISO date, then time, then ID/recency.
+    /// Transactions sorted newest-first by parsed date, then time, then sheetRow/recency (no lexicographical tx-99 > tx-540 bug).
     var sortedTxs: [KuraTransaction] {
         state.txs.enumerated().sorted { a, b in
-            if a.element.date != b.element.date {
-                return a.element.date > b.element.date
+            let da = KuraDateHelper.parsedDate(from: a.element.date)
+            let db = KuraDateHelper.parsedDate(from: b.element.date)
+            if let d1 = da, let d2 = db, d1 != d2 {
+                return d1 > d2
+            } else if (da != nil) != (db != nil) {
+                return da != nil
             }
             let ta = a.element.time ?? ""
             let tb = b.element.time ?? ""
             if ta != tb {
                 return ta > tb
             }
-            if a.element.id != b.element.id {
-                return a.element.id > b.element.id
+            if let ra = a.element.sheetRow, let rb = b.element.sheetRow, ra != rb {
+                return ra > rb
             }
             return a.offset < b.offset
         }.map(\.element)
@@ -785,7 +781,12 @@ final class KuraStore: ObservableObject {
         }
         createLocalBackupSnapshot(reason: isThai ? "ก่อนกู้คืนข้อมูล" : "Pre-restore")
         self.state = decoded
+        if !decoded.customTags.isEmpty {
+            self.customTags = decoded.customTags
+            saveCustomTags()
+        }
         saveLocal()
+        refreshBillNotificationsIfEnabled()
         lastSyncMessage = isThai ? "กู้คืนข้อมูลสำรองสำเร็จแล้ว" : "Restored local backup"
         return true
     }
@@ -823,7 +824,12 @@ final class KuraStore: ObservableObject {
     private func persistAndMaybePush() {
         saveLocal()
         if hasCloudSync && hasHydratedFromCloud && !readOnlySheetSync {
-            Task { await pushToGoogleSheet() }
+            sheetPushDebounceTask?.cancel()
+            sheetPushDebounceTask = Task {
+                try? await Task.sleep(nanoseconds: 850_000_000)
+                guard !Task.isCancelled else { return }
+                await pushToGoogleSheet()
+            }
         }
         scheduleFirebaseCloudSync()
     }
@@ -904,16 +910,21 @@ final class KuraStore: ObservableObject {
             return (false, isThai ? "ไม่พบข้อมูล JSON" : "Empty JSON input")
         }
         do {
+            let decoded: KuraLocalState
             if let wrapper = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let nestedState = wrapper["state"] as? [String: Any] {
                 let nestedData = try JSONSerialization.data(withJSONObject: nestedState)
-                let decoded = try JSONDecoder().decode(KuraLocalState.self, from: nestedData)
-                self.state = decoded
-                persistAndMaybePush()
-                return (true, isThai ? "นำเข้าข้อมูลสำเร็จ (\(decoded.pockets.count) กระเป๋า, \(decoded.txs.count) รายการ)" : "Imported \(decoded.pockets.count) pockets, \(decoded.txs.count) txs")
+                decoded = try JSONDecoder().decode(KuraLocalState.self, from: nestedData)
+            } else {
+                decoded = try JSONDecoder().decode(KuraLocalState.self, from: data)
             }
-            let decoded = try JSONDecoder().decode(KuraLocalState.self, from: data)
+            createLocalBackupSnapshot(reason: isThai ? "ก่อนนำเข้า JSON" : "Pre-JSON Import")
             self.state = decoded
+            if !decoded.customTags.isEmpty {
+                self.customTags = decoded.customTags
+                saveCustomTags()
+            }
+            refreshBillNotificationsIfEnabled()
             persistAndMaybePush()
             return (true, isThai ? "นำเข้าข้อมูลสำเร็จ (\(decoded.pockets.count) กระเป๋า, \(decoded.txs.count) รายการ)" : "Imported \(decoded.pockets.count) pockets, \(decoded.txs.count) txs")
         } catch {
@@ -952,7 +963,7 @@ final class KuraStore: ObservableObject {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let tx = KuraTransaction(
-            id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(Int.random(in: 100...999)),
+            id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(UUID().uuidString.prefix(6)),
             date: KuraDateHelper.isoString(from: date),
             title: cleanTitle.isEmpty ? type.label(isThai: isThai) : cleanTitle,
             amount: amount,
@@ -1107,6 +1118,7 @@ final class KuraStore: ObservableObject {
 
     func deletePreset(id: String) {
         state.presets.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1126,6 +1138,7 @@ final class KuraStore: ObservableObject {
 
     func deleteSplitRule(id: String) {
         state.splitRules.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1142,7 +1155,7 @@ final class KuraStore: ObservableObject {
             guard amt > 0 else { continue }
             remaining -= amt
             let tx = KuraTransaction(
-                id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(Int.random(in: 100...999)),
+                id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(UUID().uuidString.prefix(6)),
                 date: KuraDateHelper.isoString(from: date),
                 title: prefix,
                 amount: amt,
@@ -1161,7 +1174,7 @@ final class KuraStore: ObservableObject {
             guard amt > 0 else { continue }
             remaining -= amt
             let tx = KuraTransaction(
-                id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(Int.random(in: 100...999)),
+                id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(UUID().uuidString.prefix(6)),
                 date: KuraDateHelper.isoString(from: date),
                 title: prefix,
                 amount: amt,
@@ -1217,6 +1230,7 @@ final class KuraStore: ObservableObject {
         guard let idx = state.bills.firstIndex(where: { $0.id == id }) else { return }
         let bill = state.bills[idx]
         state.bills[idx].lastPaidMonth = KuraDateHelper.currentMonthKey()
+        refreshBillNotificationsIfEnabled()
         if let pid = pocketId ?? bill.pocketId ?? state.pockets.first?.id {
             logTransaction(title: bill.name, amount: bill.amount, type: .expense, pocketId: pid, note: "Bill")
         } else {
@@ -1242,6 +1256,7 @@ final class KuraStore: ObservableObject {
                 state.bills[idx].lastPaidMonth = nil
             }
         }
+        refreshBillNotificationsIfEnabled()
         persistAndMaybePush()
     }
 
@@ -1251,6 +1266,7 @@ final class KuraStore: ObservableObject {
 
     func deleteBill(id: String) {
         state.bills.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         refreshBillNotificationsIfEnabled()
         persistAndMaybePush()
     }
@@ -1330,6 +1346,7 @@ final class KuraStore: ObservableObject {
 
     func deleteShoppingItem(id: String) {
         state.shopping.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1407,6 +1424,7 @@ final class KuraStore: ObservableObject {
 
     func deletePortfolioItem(id: String) {
         state.portfolio.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1436,6 +1454,7 @@ final class KuraStore: ObservableObject {
         guard !clean.isEmpty, amount > 0 else { return }
         state.debts[idx].name = clean
         state.debts[idx].amount = amount
+        if state.debts[idx].paid > amount { state.debts[idx].paid = amount }
         state.debts[idx].direction = direction
         if let rawType {
             state.debts[idx].rawType = rawType
@@ -1451,6 +1470,7 @@ final class KuraStore: ObservableObject {
         guard paymentAmount > 0, let idx = state.debts.firstIndex(where: { $0.id == id }) else { return }
         let debt = state.debts[idx]
         let applied = min(debt.remaining, paymentAmount)
+        guard applied > 0 else { return }
         state.debts[idx].paid += applied
         if affectPocket, let pid = pocketId ?? debt.pocketId ?? state.pockets.first?.id {
             let txType: KuraTxType = (debt.direction == "receivable") ? .income : .expense
@@ -1484,6 +1504,7 @@ final class KuraStore: ObservableObject {
 
     func deleteDebt(id: String) {
         state.debts.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1644,13 +1665,23 @@ final class KuraStore: ObservableObject {
             req.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
             req.timeoutInterval = 25
             req.httpBody = try JSONSerialization.data(withJSONObject: payload)
-            let (respData, _) = try await URLSession.shared.data(for: req)
-            if let resp = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
-               let skipped = resp["staleClientSkipped"] as? Bool, skipped {
-                lastSyncMessage = isThai ? "พบข้อมูลใหม่กว่าใน Sheet — กำลังดึงข้อมูลล่าสุดมาอัปเดต..." : "Newer data on Sheet — pulling latest..."
-                isSyncing = false
-                await pullFromGoogleSheet()
+            let (respData, httpResp) = try await URLSession.shared.data(for: req)
+            if let http = httpResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                lastSyncMessage = isThai ? "ส่งข้อมูลไม่สำเร็จ (HTTP \(http.statusCode))" : "Push failed (HTTP \(http.statusCode))"
                 return
+            }
+            if let resp = try? JSONSerialization.jsonObject(with: respData) as? [String: Any] {
+                if let ok = resp["ok"] as? Bool, !ok {
+                    let errMsg = (resp["error"] as? String) ?? (isThai ? "เซิร์ฟเวอร์ปฏิเสธการบันทึก" : "Server rejected save")
+                    lastSyncMessage = (isThai ? "ส่งข้อมูลไม่สำเร็จ: " : "Push failed: ") + errMsg
+                    return
+                }
+                if let skipped = resp["staleClientSkipped"] as? Bool, skipped {
+                    lastSyncMessage = isThai ? "พบข้อมูลใหม่กว่าใน Sheet — กำลังดึงข้อมูลล่าสุดมาอัปเดต..." : "Newer data on Sheet — pulling latest..."
+                    isSyncing = false
+                    await pullFromGoogleSheet()
+                    return
+                }
             }
             hasPendingIntentionalDeletion = false
             lastSyncMessage = isThai ? "บันทึกขึ้น Google Sheet แล้ว" : "Saved to Google Sheet"

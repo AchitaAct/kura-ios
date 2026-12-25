@@ -172,7 +172,9 @@ struct KuraTransaction: Identifiable, Codable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
-        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        let rawTxDate = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        let normTxDate = KuraDateHelper.normalizeToISO(rawTxDate)
+        self.date = normTxDate.isEmpty ? KuraDateHelper.todayISO() : normTxDate
         self.title = decodeFlexibleString(c, keys: [.title], defaultValue: "")
         self.amount = decodeFlexibleDouble(c, keys: [.amount], defaultValue: 0)
         self.type = decodeFlexibleString(c, keys: [.type], defaultValue: "expense")
@@ -496,7 +498,7 @@ struct KuraPurchaseHistory: Identifiable, Codable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
-        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: "")
+        self.date = KuraDateHelper.normalizeToISO(decodeFlexibleString(c, keys: [.date], defaultValue: ""))
         self.name = decodeFlexibleString(c, keys: [.name, .title], defaultValue: "Item")
         self.price = decodeFlexibleDouble(c, keys: [.price, .amount], defaultValue: 0)
         let sp = decodeFlexibleDouble(c, keys: [.sellPrice, .soldPrice, .sell], defaultValue: -1)
@@ -561,7 +563,7 @@ struct KuraPortfolioItem: Identifiable, Codable, Hashable {
         let sym = decodeFlexibleString(c, keys: [.symbol, .asset, .ticker, .name], defaultValue: "DCA")
         self.symbol = sym
         self.name = decodeFlexibleString(c, keys: [.name, .symbol, .asset], defaultValue: sym)
-        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: "")
+        self.date = KuraDateHelper.normalizeToISO(decodeFlexibleString(c, keys: [.date], defaultValue: ""))
         let cVal = decodeFlexibleDouble(c, keys: [.cost, .amount], defaultValue: 0)
         self.cost = cVal
         let cur = decodeFlexibleDouble(c, keys: [.currentValue, .value], defaultValue: -1)
@@ -863,6 +865,38 @@ enum KuraDateHelper {
         return f
     }()
 
+    private static let dayNumFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = posixLocale
+        f.dateFormat = "d"
+        return f
+    }()
+
+    private static let weekdayShortTH: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "EEE"
+        return f
+    }()
+
+    private static let weekdayShortEN: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "EEE"
+        return f
+    }()
+
+    static func dayNumberString(from date: Date) -> String {
+        dayNumFormatter.string(from: date)
+    }
+
+    static func weekdayShortLabel(from date: Date, isThai: Bool) -> String {
+        (isThai ? weekdayShortTH : weekdayShortEN).string(from: date)
+    }
+
     static func currentTimeHHmm(from date: Date = Date()) -> String {
         isoTimeFormatter.string(from: date)
     }
@@ -879,22 +913,174 @@ enum KuraDateHelper {
         isoDayFormatter.string(from: date)
     }
 
-    static func date(from iso: String) -> Date {
-        isoDayFormatter.date(from: String(iso.prefix(10))) ?? Date()
+    private static let iso8601FracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let iso8601BasicFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let englishDateFormatters: [DateFormatter] = {
+        let patterns = [
+            "d MMM yyyy", "dd MMM yyyy", "MMM d, yyyy", "MMMM d, yyyy",
+            "d MMMM yyyy", "EEE MMM dd yyyy", "yyyy/MM/dd", "dd/MM/yyyy", "d/M/yyyy"
+        ]
+        return patterns.map { pat in
+            let f = DateFormatter()
+            f.calendar = gregorian
+            f.locale = posixLocale
+            f.dateFormat = pat
+            return f
+        }
+    }()
+
+    private static let thaiMonthLookup: [(String, Int)] = [
+        ("มกราคม", 1), ("ม.ค.", 1), ("มค", 1),
+        ("กุมภาพันธ์", 2), ("ก.พ.", 2), ("กพ", 2),
+        ("มีนาคม", 3), ("มี.ค.", 3), ("มีค", 3),
+        ("เมษายน", 4), ("เม.ย.", 4), ("เมย", 4),
+        ("พฤษภาคม", 5), ("พ.ค.", 5), ("พค", 5),
+        ("มิถุนายน", 6), ("มิ.ย.", 6), ("มิย", 6),
+        ("กรกฎาคม", 7), ("ก.ค.", 7), ("กค", 7),
+        ("สิงหาคม", 8), ("ส.ค.", 8), ("สค", 8),
+        ("กันยายน", 9), ("ก.ย.", 9), ("กย", 9),
+        ("ตุลาคม", 10), ("ต.ค.", 10), ("ตค", 10),
+        ("พฤศจิกายน", 11), ("พ.ย.", 11), ("พย", 11),
+        ("ธันวาคม", 12), ("ธ.ค.", 12), ("ธค", 12)
+    ]
+
+    private static func isDatePlaceholder(_ raw: String) -> Bool {
+        let low = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if low.isEmpty { return true }
+        return low == "-" || low == "–" || low == "—" || low == "n/a" || low == "none"
+            || low == "null" || low == "ไม่ระบุ" || low == "ไม่ระบุวันที่" || low == "no date"
     }
 
-    static func parsedDate(from iso: String) -> Date? {
-        let trimmed = iso.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 10 else { return nil }
-        return isoDayFormatter.date(from: String(trimmed.prefix(10)))
+    private static func normalizeYearToCE(_ rawYear: Int) -> Int {
+        if rawYear >= 2400 { return rawYear - 543 }
+        if rawYear >= 100 { return rawYear }
+        // 2-digit year: 50...99 => Thai BE 2550...2599 -> CE (e.g. 68 -> 2025, 69 -> 2026); 00...49 => CE 2000...2049
+        return rawYear >= 50 ? (2500 + rawYear - 543) : (2000 + rawYear)
+    }
+
+    private static func makeLocalDay(year: Int, month: Int, day: Int) -> Date? {
+        let y = normalizeYearToCE(year)
+        guard (1970...2150).contains(y), (1...12).contains(month), (1...31).contains(day) else { return nil }
+        var comps = DateComponents()
+        comps.calendar = gregorian
+        comps.timeZone = TimeZone.current
+        comps.year = y
+        comps.month = month
+        comps.day = day
+        comps.hour = 12
+        guard let d = gregorian.date(from: comps) else { return nil }
+        // Reject overflow dates like Feb 31
+        let check = gregorian.dateComponents([.year, .month, .day], from: d)
+        guard check.year == y && check.month == month && check.day == day else { return nil }
+        return d
+    }
+
+    static func date(from iso: String) -> Date {
+        parsedDate(from: iso) ?? Date()
+    }
+
+    /// Flexibly parses ISO-8601 (including UTC timestamps without 1-day shift), YYYY-M-D, D/M/YYYY,
+    /// Buddhist Era years (25xx or 2-digit 68/69), Thai/English month text, YYYY-MM, and Google Sheets serial numbers.
+    static func parsedDate(from raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isDatePlaceholder(trimmed) else { return nil }
+
+        // 1. Full ISO-8601 timestamp with timezone / Z (e.g. "2026-12-19T17:00:00.000Z" -> local 2026-12-20 in Bangkok!)
+        if trimmed.contains("T") && (trimmed.hasSuffix("Z") || trimmed.contains("+") || trimmed.count > 19) {
+            if let instant = iso8601FracFormatter.date(from: trimmed) ?? iso8601BasicFormatter.date(from: trimmed) {
+                let c = gregorian.dateComponents(in: TimeZone.current, from: instant)
+                if let y = c.year, let m = c.month, let d = c.day {
+                    return makeLocalDay(year: y, month: m, day: d)
+                }
+            }
+        }
+
+        // 2. Numeric date separated by '-', '/', or '.' (YYYY-M-D, YYYY/M/D, D/M/YYYY, D/M/YY, YYYY-MM)
+        let dateToken = trimmed.split(whereSeparator: { $0 == " " || $0 == "T" }).first.map(String.init) ?? trimmed
+        let sepParts = dateToken.split(whereSeparator: { $0 == "-" || $0 == "/" || $0 == "." }).map(String.init)
+        if sepParts.count == 3,
+           let p0 = Int(sepParts[0]), let p1 = Int(sepParts[1]), let p2 = Int(sepParts[2]) {
+            if sepParts[0].count == 4 || p0 >= 1900 {
+                // YYYY-M-D (supports BE 2569-12-20 -> 2026-12-20)
+                if let d = makeLocalDay(year: p0, month: p1, day: p2) { return d }
+            } else {
+                // D/M/YYYY or D/M/YY (Thai standard day-first; fallback M/D/YYYY if p1 > 12)
+                if p1 <= 12, let d = makeLocalDay(year: p2, month: p1, day: p0) { return d }
+                if p0 <= 12, let d = makeLocalDay(year: p2, month: p0, day: p1) { return d }
+            }
+        } else if sepParts.count == 2,
+                  let p0 = Int(sepParts[0]), let p1 = Int(sepParts[1]) {
+            if sepParts[0].count == 4 || p0 >= 1900 {
+                if let d = makeLocalDay(year: p0, month: p1, day: 1) { return d }
+            } else if sepParts[1].count == 4 || p1 >= 50 {
+                if let d = makeLocalDay(year: p1, month: p0, day: 1) { return d }
+            }
+        }
+
+        // 3. Google Sheets / Excel serial date number (e.g. 46376 -> 2026-12-20)
+        if let serial = Double(trimmed), serial >= 30000 && serial <= 75000 {
+            if let epoch = makeLocalDay(year: 1899, month: 12, day: 30) {
+                return gregorian.date(byAdding: .day, value: Int(floor(serial)), to: epoch)
+            }
+        }
+
+        // 4. Thai month text (e.g. "20 ธ.ค. 2569", "20 ธ.ค. 69", "ธ.ค. 68", "9 พฤศจิกายน 2026")
+        for (token, monthNum) in thaiMonthLookup {
+            if let range = trimmed.range(of: token) {
+                let beforeNums = trimmed[..<range.lowerBound]
+                    .split(whereSeparator: { !$0.isNumber })
+                    .compactMap { Int($0) }
+                let afterNums = trimmed[range.upperBound...]
+                    .split(whereSeparator: { !$0.isNumber })
+                    .compactMap { Int($0) }
+                if let rawYear = afterNums.first {
+                    let day = beforeNums.last ?? 1
+                    if let d = makeLocalDay(year: rawYear, month: monthNum, day: day) {
+                        return d
+                    }
+                }
+            }
+        }
+
+        // 5. English text dates (e.g. "20 Dec 2026", "Dec 20, 2026", "Mon Dec 20 2026 ...")
+        let engPrefix = trimmed.count > 15 ? String(trimmed.prefix(15)) : trimmed
+        for f in englishDateFormatters {
+            if let d = f.date(from: trimmed) ?? f.date(from: engPrefix) {
+                let c = gregorian.dateComponents([.year, .month, .day], from: d)
+                if let y = c.year, let m = c.month, let day = c.day {
+                    return makeLocalDay(year: y, month: m, day: day)
+                }
+            }
+        }
+
+        return nil
+    }
+
+    static func normalizeToISO(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isDatePlaceholder(trimmed) else { return "" }
+        if let d = parsedDate(from: trimmed) {
+            return isoString(from: d)
+        }
+        return trimmed
     }
 
     static func displayDateHeader(_ iso: String, isThai: Bool, useBuddhistEra: Bool = true) -> String {
         let trimmed = iso.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        guard !isDatePlaceholder(trimmed) else {
             return isThai ? "ไม่ระบุวันที่" : "No date"
         }
-        guard let d = isoDayFormatter.date(from: String(trimmed.prefix(10))) else { return trimmed }
+        guard let d = parsedDate(from: trimmed) else { return trimmed }
         if isThai {
             return (useBuddhistEra ? displayDayTHBE : displayDayTHCE).string(from: d)
         }

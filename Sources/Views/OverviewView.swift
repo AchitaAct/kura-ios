@@ -1251,23 +1251,15 @@ struct OverviewView: View {
 
     private func dailyTimelineParts(_ isoDate: String) -> (weekday: String, dayNum: String, isToday: Bool) {
         let todayISO = KuraDateHelper.todayISO()
-        let isToday = (isoDate == todayISO)
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        guard let d = f.date(from: isoDate) else {
-            return ("", String(isoDate.suffix(2)), isToday)
+        guard let d = KuraDateHelper.parsedDate(from: isoDate) else {
+            return ("", String(isoDate.suffix(2)), isoDate == todayISO)
         }
-        let dayF = DateFormatter()
-        dayF.dateFormat = "d"
-        let dayNum = dayF.string(from: d)
+        let isToday = (KuraDateHelper.isoString(from: d) == todayISO)
+        let dayNum = KuraDateHelper.dayNumberString(from: d)
         if isToday {
             return (store.isThai ? "วันนี้" : "Today", dayNum, true)
         }
-        let wkF = DateFormatter()
-        wkF.locale = Locale(identifier: store.isThai ? "th_TH" : "en_US")
-        wkF.dateFormat = "EEE"
-        return (wkF.string(from: d), dayNum, false)
+        return (KuraDateHelper.weekdayShortLabel(from: d, isThai: store.isThai), dayNum, false)
     }
 
     private func dailyTimelineGroup(dateStr: String, txs: [KuraTransaction]) -> some View {

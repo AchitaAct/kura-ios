@@ -255,7 +255,6 @@ struct SettingsView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(store.isThai ? "นำเข้า" : "Import") {
-                            store.createLocalBackupSnapshot(reason: store.isThai ? "ก่อนนำเข้า JSON" : "Pre-JSON Import")
                             let res = store.importJSONString(importText)
                             importFeedback = res.message
                             if res.ok {

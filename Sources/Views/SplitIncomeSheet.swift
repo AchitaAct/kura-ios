@@ -53,6 +53,7 @@ struct SplitIncomeSheet: View {
                     TextField(store.isThai ? "ที่มา (เช่น เงินเดือน, ค่าขนม)" : "Source title", text: $sourceTitle)
                     DatePicker(store.isThai ? "วันที่" : "Date", selection: $date, displayedComponents: .date)
                         .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                        .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
                 }
 
                 Section {

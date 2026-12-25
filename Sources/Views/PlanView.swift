@@ -668,11 +668,19 @@ struct PlanView: View {
             }
 
             let sortedHistory = validHistory.enumerated().sorted { a, b in
-                let da = a.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
-                let db = b.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
-                if da.isEmpty != db.isEmpty { return !da.isEmpty }
-                if da != db { return da > db }
-                return a.offset < b.offset
+                let da = KuraDateHelper.parsedDate(from: a.element.date)
+                let db = KuraDateHelper.parsedDate(from: b.element.date)
+                switch (da, db) {
+                case let (d1?, d2?):
+                    if d1 != d2 { return d1 > d2 }
+                    return a.offset < b.offset
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                case (nil, nil):
+                    return a.offset < b.offset
+                }
             }.map { $0.element }
             if sortedHistory.isEmpty {
                 emptyPlanCard(store.isThai ? "ยังไม่มีประวัติการซื้อ-ขาย" : "No purchase history yet")
@@ -1287,6 +1295,7 @@ struct PurchaseHistoryEditorSheet: View {
                 if hasDate {
                     DatePicker(store.isThai ? "วันที่ซื้อ" : "Date", selection: $date, displayedComponents: .date)
                         .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                        .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
                 }
                 TextField(store.isThai ? "หมวดหมู่" : "Category", text: $category)
                 Picker(store.isThai ? "สถานะการจ่ายเงิน" : "Payment Status", selection: $paymentStatus) {

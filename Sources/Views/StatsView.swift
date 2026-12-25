@@ -80,7 +80,7 @@ struct StatsView: View {
         func sumExpense(monthKey: String, maxDay: Int) -> [String: Double] {
             var map: [String: Double] = [:]
             for tx in store.state.txs where tx.type == "expense" && KuraDateHelper.monthKey(from: tx.date) == monthKey {
-                let day = Int(tx.date.suffix(2)) ?? 1
+                let day = KuraDateHelper.parsedDate(from: tx.date).map { Calendar(identifier: .gregorian).component(.day, from: $0) } ?? (Int(tx.date.suffix(2)) ?? 1)
                 if day <= maxDay {
                     map[tx.pocketId, default: 0] += tx.amount
                 }

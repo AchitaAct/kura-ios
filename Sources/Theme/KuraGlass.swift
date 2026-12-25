@@ -599,6 +599,7 @@ struct KuraSafeToSpendSheet: View {
                             displayedComponents: .date
                         )
                         .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                        .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
                     }
                 }
 

@@ -33,9 +33,9 @@ struct CalendarOverviewSection: View {
 
     private var monthTxsByDay: [Int: [KuraTransaction]] {
         var dict: [Int: [KuraTransaction]] = [:]
-        for tx in store.sortedTxs where tx.date.hasPrefix(displayMonthKey) {
-            let parts = tx.date.split(separator: "-")
-            if parts.count == 3, let d = Int(parts[2]) {
+        for tx in store.sortedTxs where KuraDateHelper.monthKey(from: tx.date) == displayMonthKey {
+            if let dt = KuraDateHelper.parsedDate(from: tx.date) {
+                let d = cal.component(.day, from: dt)
                 dict[d, default: []].append(tx)
             }
         }
@@ -260,6 +260,9 @@ struct CalendarOverviewSection: View {
         .onAppear {
             if let monthKey, !monthKey.isEmpty {
                 displayMonthKey = monthKey
+                if selectedDay > daysInMonth {
+                    selectedDay = daysInMonth
+                }
             }
         }
         .onChange(of: monthKey) { _, newVal in

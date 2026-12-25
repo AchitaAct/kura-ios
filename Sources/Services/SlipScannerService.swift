@@ -55,8 +55,12 @@ enum SlipScannerService {
             let low = rawLine.lowercased()
             let prevLow = index > 0 ? lines[index - 1].lowercased() : ""
 
-            // Skip fee / balance lines
-            if feeKeywords.contains(where: { low.contains($0) || prevLow.contains($0) }) {
+            // Skip fee / balance lines (but never skip if the current line explicitly names the transfer amount)
+            let isExplicitAmountLine = amountKeywords.contains(where: { low.contains($0) })
+            if feeKeywords.contains(where: { low.contains($0) }) {
+                continue
+            }
+            if !isExplicitAmountLine && feeKeywords.contains(where: { prevLow.contains($0) }) {
                 continue
             }
 
@@ -111,15 +115,19 @@ enum SlipScannerService {
 
     private static func extractDate(from lines: [String]) -> Date? {
         let thaiMonths: [(String, Int)] = [
-            ("ม.ค.", 1), ("ก.พ.", 2), ("มี.ค.", 3), ("เม.ย.", 4),
-            ("พ.ค.", 5), ("มิ.ย.", 6), ("ก.ค.", 7), ("ส.ค.", 8),
-            ("ก.ย.", 9), ("ต.ค.", 10), ("พ.ย.", 11), ("ธ.ค.", 12)
+            ("มกราคม", 1), ("ม.ค.", 1), ("กุมภาพันธ์", 2), ("ก.พ.", 2),
+            ("มีนาคม", 3), ("มี.ค.", 3), ("เมษายน", 4), ("เม.ย.", 4),
+            ("พฤษภาคม", 5), ("พ.ค.", 5), ("มิถุนายน", 6), ("มิ.ย.", 6),
+            ("กรกฎาคม", 7), ("ก.ค.", 7), ("สิงหาคม", 8), ("ส.ค.", 8),
+            ("กันยายน", 9), ("ก.ย.", 9), ("ตุลาคม", 10), ("ต.ค.", 10),
+            ("พฤศจิกายน", 11), ("พ.ย.", 11), ("ธันวาคม", 12), ("ธ.ค.", 12)
         ]
         let engMonths: [(String, Int)] = [
             ("jan", 1), ("feb", 2), ("mar", 3), ("apr", 4),
             ("may", 5), ("jun", 6), ("jul", 7), ("aug", 8),
             ("sep", 9), ("oct", 10), ("nov", 11), ("dec", 12)
         ]
+        let numericRegex = try? NSRegularExpression(pattern: #"(?<!\d)(\d{1,2})[/\-](\d{1,2})[/\-](\d{2,4})(?!\d)"#)
 
         let cal = Calendar(identifier: .gregorian)
         for line in lines {
@@ -130,7 +138,7 @@ enum SlipScannerService {
                     let dayStr = prefix.components(separatedBy: CharacterSet.decimalDigits.inverted).last(where: { !$0.isEmpty }) ?? ""
                     let yearStr = suffix.components(separatedBy: CharacterSet.decimalDigits.inverted).first(where: { !$0.isEmpty }) ?? ""
                     if let d = Int(dayStr), (1...31).contains(d), var y = Int(yearStr) {
-                        if y < 100 { y += 2500 }
+                        if y < 100 { y += (y >= 50 ? 2500 : 2000) }
                         if y > 2400 { y -= 543 }
                         if (2020...2035).contains(y) {
                             return cal.date(from: DateComponents(year: y, month: m, day: d))
@@ -146,11 +154,25 @@ enum SlipScannerService {
                     let dayStr = prefix.components(separatedBy: CharacterSet.decimalDigits.inverted).last(where: { !$0.isEmpty }) ?? ""
                     let yearStr = suffix.components(separatedBy: CharacterSet.decimalDigits.inverted).first(where: { !$0.isEmpty }) ?? ""
                     if let d = Int(dayStr), (1...31).contains(d), var y = Int(yearStr) {
-                        if y < 100 { y += 2000 }
+                        if y < 100 { y += (y >= 50 ? 2500 : 2000) }
                         if y > 2400 { y -= 543 }
                         if (2020...2035).contains(y) {
                             return cal.date(from: DateComponents(year: y, month: m, day: d))
                         }
+                    }
+                }
+            }
+            if let numericRegex {
+                let ns = line as NSString
+                if let match = numericRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)),
+                   let d = Int(ns.substring(with: match.range(at: 1))),
+                   let m = Int(ns.substring(with: match.range(at: 2))),
+                   var y = Int(ns.substring(with: match.range(at: 3))),
+                   (1...31).contains(d), (1...12).contains(m) {
+                    if y < 100 { y += (y >= 50 ? 2500 : 2000) }
+                    if y > 2400 { y -= 543 }
+                    if (2020...2035).contains(y) {
+                        return cal.date(from: DateComponents(year: y, month: m, day: d))
                     }
                 }
             }

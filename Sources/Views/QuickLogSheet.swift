@@ -148,6 +148,7 @@ struct QuickLogSheet: View {
                             DatePicker("", selection: $date, displayedComponents: .date)
                                 .labelsHidden()
                                 .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                                .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
                         }
                         .padding(.horizontal, 13)
                         .padding(.vertical, 8)
@@ -273,7 +274,7 @@ struct QuickLogSheet: View {
                                     amount: parsedAmount,
                                     type: txType,
                                     pocketId: pocketId,
-                                    toPocketId: txType == .transfer ? toPocketId : nil,
+                                    toPocketId: (txType == .transfer && !toPocketId.isEmpty) ? toPocketId : nil,
                                     date: date,
                                     note: note
                                 )
@@ -292,7 +293,7 @@ struct QuickLogSheet: View {
                         }
                     }
                     .fontWeight(.bold)
-                    .disabled(parsedAmount <= 0 || pocketId.isEmpty || (txType == .transfer && (toPocketId.isEmpty || toPocketId == pocketId)))
+                    .disabled(parsedAmount <= 0 || pocketId.isEmpty || (txType == .transfer && !(editing?.type == "transfer" && (editing?.toPocketId?.isEmpty ?? true) && toPocketId.isEmpty) && (toPocketId.isEmpty || toPocketId == pocketId)))
                 }
             }
             .alert(store.isThai ? "ยืนยันลบรายการนี้?" : "Delete Transaction?", isPresented: $showDeleteConfirm) {
@@ -341,7 +342,7 @@ struct QuickLogSheet: View {
                     title = editing.title
                     note = editing.note ?? ""
                     pocketId = editing.pocketId
-                    toPocketId = editing.toPocketId ?? store.state.pockets.first(where: { $0.id != editing.pocketId })?.id ?? editing.pocketId
+                    toPocketId = (editing.type == "transfer" && (editing.toPocketId?.isEmpty ?? true)) ? "" : (editing.toPocketId ?? store.state.pockets.first(where: { $0.id != editing.pocketId })?.id ?? editing.pocketId)
                     date = KuraDateHelper.date(from: editing.date)
                 } else {
                     txType = initialType

@@ -127,7 +127,7 @@ struct OverviewView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 16) {
+                        VStack(spacing: 20) {
                             Color.clear.frame(height: 0).id("home_top_anchor")
                             groundedEditorialHero
                             quickActionRow
@@ -143,6 +143,7 @@ struct OverviewView: View {
                         .padding(.top, 2)
                         .padding(.bottom, 108)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .onChange(of: popToTopTrigger) { _, _ in
                         withAnimation(.easeInOut(duration: 0.25)) {
                             proxy.scrollTo("home_top_anchor", anchor: .top)
@@ -1318,6 +1319,9 @@ struct OverviewView: View {
                                 Text(KuraDateHelper.formatMoney(dayExpense, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                                     .font(store.appFont(size: 13, weight: .bold))
                                     .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .foregroundStyle(dayExpense > 0 ? Color.primary : Color.secondary)
                             }
                         }
@@ -1329,6 +1333,9 @@ struct OverviewView: View {
                                 Text("+" + KuraDateHelper.formatMoney(dayIncome, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                                     .font(store.appFont(size: 12, weight: .bold))
                                     .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .foregroundStyle(Color.green)
                             }
                         }
@@ -1361,75 +1368,91 @@ struct OverviewView: View {
             ? "\(store.pocketName(for: tx.pocketId)) → \(store.pocketName(for: tx.toPocketId))"
             : store.pocketName(for: tx.pocketId)
 
-        return HStack(spacing: 10) {
+        return KuraSwipeToDeleteRow(
+            deleteLabel: store.isThai ? "ลบ" : "Delete",
+            onDelete: { pendingDeleteTx = tx }
+        ) {
             Button {
                 editingTx = tx
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Circle()
                         .fill(iconColor.opacity(0.14))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
                         .overlay(
                             Image(systemName: iconName)
                                 .font(store.appFont(size: 12, weight: .bold))
                                 .foregroundStyle(iconColor)
                         )
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(tx.title)
-                            .font(store.appFont(size: 14, weight: .semibold))
+                            .font(store.appFont(size: 14.5, weight: .semibold))
                             .foregroundStyle(.primary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                         HStack(spacing: 4) {
                             Text(pocketSubtitle)
                                 .lineLimit(1)
                             if let timeStr {
                                 Text("· \(timeStr)")
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             if let note = tx.note, !note.isEmpty {
                                 Text("· \(note)")
                                     .lineLimit(1)
                             }
                         }
-                        .font(store.appFont(size: 11, weight: .regular))
+                        .font(store.appFont(size: 11.5, weight: .regular))
                         .foregroundStyle(.secondary)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Spacer(minLength: 4)
+                    HStack(spacing: 8) {
+                        Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 14.5, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
 
-                    Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                        .font(store.appFont(size: 14, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
+                        KuraChevron()
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-
-            Button {
-                editingTx = tx
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.primary.opacity(0.75))
-                    .frame(width: 34, height: 34)
-                    .background(KuraPalette.canvas(for: scheme), in: Circle())
+            .contextMenu {
+                Button {
+                    editingTx = tx
+                } label: {
+                    Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                }
+                Button {
+                    let txType = KuraTxType(rawValue: tx.type) ?? .expense
+                    store.logTransaction(
+                        title: tx.title,
+                        amount: tx.amount,
+                        type: txType,
+                        pocketId: tx.pocketId,
+                        toPocketId: tx.toPocketId,
+                        date: Date(),
+                        note: tx.note
+                    )
+                } label: {
+                    Label(store.isThai ? "ทำซ้ำรายการวันนี้" : "Duplicate Today", systemImage: "doc.on.doc")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    pendingDeleteTx = tx
+                } label: {
+                    Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                }
             }
-            .buttonStyle(.plain)
-
-            Button(role: .destructive) {
-                pendingDeleteTx = tx
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.red.opacity(0.85))
-                    .frame(width: 34, height: 34)
-                    .background(Color.red.opacity(0.10), in: Circle())
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
     }
 }
 
@@ -1451,34 +1474,51 @@ struct QuickPresetManagerSheet: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.state.presets) { pr in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(pr.label)
-                                    .font(store.appFont(size: 14, weight: .semibold))
-                                Text("\(store.pocketName(for: pr.pocketId)) · \(KuraTxType(rawValue: pr.type)?.label(isThai: store.isThai) ?? pr.type)")
-                                    .font(store.appFont(size: 12, weight: .regular))
-                                    .foregroundStyle(.secondary)
+                        Button {
+                            editingPreset = pr
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(pr.label)
+                                        .font(store.appFont(size: 14.5, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(2)
+                                    Text("\(store.pocketName(for: pr.pocketId)) · \(KuraTxType(rawValue: pr.type)?.label(isThai: store.isThai) ?? pr.type)")
+                                        .font(store.appFont(size: 12, weight: .regular))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 6)
+                                Text(KuraDateHelper.formatMoney(pr.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                    .font(store.appFont(size: 14.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(.primary)
+                                KuraChevron()
                             }
-                            Spacer()
-                            Text(KuraDateHelper.formatMoney(pr.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(store.appFont(size: 14, weight: .bold))
-                                .monospacedDigit()
-                            Button {
-                                editingPreset = pr
-                            } label: {
-                                Image(systemName: "square.and.pencil")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.leading, 6)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 pendingDeletePreset = pr
                             } label: {
-                                Image(systemName: "trash")
-                                    .foregroundStyle(.red)
+                                Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                             }
-                            .buttonStyle(.plain)
-                            .padding(.leading, 4)
+                        }
+                        .contextMenu {
+                            Button {
+                                editingPreset = pr
+                            } label: {
+                                Label(store.isThai ? "แก้ไข" : "Edit", systemImage: "pencil")
+                            }
+                            Button(role: .destructive) {
+                                pendingDeletePreset = pr
+                            } label: {
+                                Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                            }
                         }
                     }
                 }

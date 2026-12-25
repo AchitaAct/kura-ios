@@ -141,7 +141,7 @@ struct StatsView: View {
                 )
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
+                    VStack(spacing: 18) {
                         periodBar
                         kpiRow
                         modeSwitcherCard

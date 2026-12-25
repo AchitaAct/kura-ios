@@ -320,84 +320,110 @@ struct PlanView: View {
 
                         ForEach(group.bills) { bill in
                             let isPaid = bill.lastPaidMonth == curMonth
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .center, spacing: 10) {
+                            KuraSwipeToDeleteRow(
+                                deleteLabel: store.isThai ? "ลบ" : "Delete",
+                                cornerRadius: 18,
+                                onDelete: {
+                                    pendingDeleteKind = "bill"; pendingDeleteId = bill.id; pendingDeleteLabel = bill.name
+                                }
+                            ) {
+                                VStack(alignment: .leading, spacing: 10) {
                                     Button {
                                         editingBill = bill
                                     } label: {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            HStack(spacing: 6) {
-                                                Text(bill.name)
-                                                    .font(store.appFont(size: 14, weight: .bold))
-                                                    .foregroundStyle(Color.primary)
-                                                    .lineLimit(2)
-                                                if isPaid {
-                                                    Text(store.isThai ? "จ่ายแล้ว" : "Paid")
-                                                        .font(store.appFont(size: 10, weight: .bold))
-                                                        .foregroundStyle(Color.white)
-                                                        .padding(.horizontal, 6)
-                                                        .padding(.vertical, 2)
-                                                        .background(Color.green, in: Capsule())
+                                        HStack(alignment: .center, spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                HStack(spacing: 6) {
+                                                    Text(bill.name)
+                                                        .font(store.appFont(size: 14.5, weight: .bold))
+                                                        .foregroundStyle(Color.primary)
+                                                        .lineLimit(2)
+                                                        .multilineTextAlignment(.leading)
+                                                    if isPaid {
+                                                        Text(store.isThai ? "จ่ายแล้ว" : "Paid")
+                                                            .font(store.appFont(size: 10, weight: .bold))
+                                                            .foregroundStyle(Color.white)
+                                                            .padding(.horizontal, 6)
+                                                            .padding(.vertical, 2)
+                                                            .background(Color.green, in: Capsule())
+                                                    }
+                                                }
+                                                HStack(spacing: 5) {
+                                                    if bill.cycleGroup != "monthly" {
+                                                        Text(bill.cycleDisplayLabel(isThai: store.isThai))
+                                                            .font(store.appFont(size: 10, weight: .semibold))
+                                                            .foregroundStyle(store.accentColor)
+                                                            .padding(.horizontal, 6)
+                                                            .padding(.vertical, 1.5)
+                                                            .background(store.accentColor.opacity(0.14), in: Capsule())
+                                                    }
+                                                    Text((bill.dueText ?? (store.isThai ? "ทุกวันที่ \(bill.dueDay)" : "Day \(bill.dueDay)")) + " · " + store.pocketName(for: bill.pocketId))
+                                                        .font(store.appFont(size: 11.5, weight: .regular))
+                                                        .foregroundStyle(Color.secondary)
+                                                        .lineLimit(1)
                                                 }
                                             }
-                                            HStack(spacing: 5) {
-                                                if bill.cycleGroup != "monthly" {
-                                                    Text(bill.cycleDisplayLabel(isThai: store.isThai))
-                                                        .font(store.appFont(size: 10, weight: .semibold))
-                                                        .foregroundStyle(store.accentColor)
-                                                        .padding(.horizontal, 6)
-                                                        .padding(.vertical, 1.5)
-                                                        .background(store.accentColor.opacity(0.14), in: Capsule())
-                                                }
-                                                Text((bill.dueText ?? (store.isThai ? "ทุกวันที่ \(bill.dueDay)" : "Day \(bill.dueDay)")) + " · " + store.pocketName(for: bill.pocketId))
-                                                    .font(store.appFont(size: 11, weight: .regular))
-                                                    .foregroundStyle(Color.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                                            HStack(spacing: 8) {
+                                                Text(KuraDateHelper.formatMoney(bill.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                    .font(store.appFont(size: 15, weight: .bold))
+                                                    .monospacedDigit()
+                                                    .contentTransition(.numericText())
                                                     .lineLimit(1)
+                                                    .fixedSize(horizontal: true, vertical: false)
+                                                KuraChevron()
                                             }
                                         }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
 
-                                    Text(KuraDateHelper.formatMoney(bill.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(store.appFont(size: 15, weight: .bold))
-                                        .monospacedDigit()
-                                        .fixedSize()
-                                }
-
-                                HStack(spacing: 8) {
-                                    if let note = bill.note, !note.isEmpty {
-                                        Text(note)
-                                            .font(store.appFont(size: 11, weight: .regular))
-                                            .foregroundStyle(Color.secondary)
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    if !isPaid {
-                                        Button {
-                                            payingBill = bill
-                                        } label: {
-                                            Text(store.isThai ? "จ่ายแล้ว" : "Pay")
-                                                .font(store.appFont(size: 11, weight: .bold))
-                                                .foregroundStyle(Color.white)
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 7)
-                                                .background(Color.green, in: Capsule())
-                                                .contentShape(Capsule())
+                                    if !isPaid || (bill.note?.isEmpty == false) {
+                                        HStack(spacing: 8) {
+                                            if let note = bill.note, !note.isEmpty {
+                                                Text(note)
+                                                    .font(store.appFont(size: 11.5, weight: .regular))
+                                                    .foregroundStyle(Color.secondary)
+                                                    .lineLimit(2)
+                                            }
+                                            Spacer()
+                                            if !isPaid {
+                                                Button {
+                                                    payingBill = bill
+                                                } label: {
+                                                    Text(store.isThai ? "จ่ายแล้ว" : "Pay")
+                                                        .font(store.appFont(size: 11.5, weight: .bold))
+                                                        .foregroundStyle(Color.white)
+                                                        .padding(.horizontal, 14)
+                                                        .padding(.vertical, 7)
+                                                        .background(Color.green, in: Capsule())
+                                                        .contentShape(Capsule())
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
                                         }
-                                        .buttonStyle(.plain)
                                     }
-                                    planIconButton(systemName: "square.and.pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
-                                        editingBill = bill
+                                }
+                                .padding(15)
+                                .kuraCardGlass(cornerRadius: 18, tint: isPaid ? Color.green.opacity(0.05) : nil)
+                                .contextMenu {
+                                    Button { editingBill = bill } label: {
+                                        Label(store.isThai ? "แก้ไขบิล" : "Edit Bill", systemImage: "pencil")
                                     }
-                                    planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
+                                    if !isPaid {
+                                        Button { payingBill = bill } label: {
+                                            Label(store.isThai ? "บันทึกว่าจ่ายแล้ว" : "Mark Paid", systemImage: "checkmark.circle")
+                                        }
+                                    }
+                                    Divider()
+                                    Button(role: .destructive) {
                                         pendingDeleteKind = "bill"; pendingDeleteId = bill.id; pendingDeleteLabel = bill.name
+                                    } label: {
+                                        Label(store.isThai ? "ลบบิล" : "Delete", systemImage: "trash")
                                     }
                                 }
                             }
-                            .padding(13)
-                            .kuraCardGlass(cornerRadius: 18, tint: isPaid ? Color.green.opacity(0.05) : nil)
                         }
                     }
                 }
@@ -445,7 +471,14 @@ struct PlanView: View {
                 emptyPlanCard(store.isThai ? "ยังไม่มีรายการของอยากได้" : "No shopping items yet")
             } else {
                 ForEach(filteredShopping) { item in
-                    VStack(alignment: .leading, spacing: 9) {
+                    KuraSwipeToDeleteRow(
+                        deleteLabel: store.isThai ? "ลบ" : "Delete",
+                        cornerRadius: 18,
+                        onDelete: {
+                            pendingDeleteKind = "shopping"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                        }
+                    ) {
+                    VStack(alignment: .leading, spacing: 10) {
                         // Row 1: Checkmark + Full-Width Title + Fixed Price
                         HStack(alignment: .top, spacing: 10) {
                             Button {
@@ -529,16 +562,30 @@ struct PlanView: View {
                                 .fixedSize()
                             }
 
-                            planIconButton(systemName: "square.and.pencil", tint: Color.primary.opacity(0.8), bg: KuraPalette.canvas(for: scheme)) {
-                                editingShopping = item
-                            }
-                            planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
-                                pendingDeleteKind = "shopping"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
-                            }
+                            KuraChevron()
                         }
                     }
-                    .padding(13)
+                    .padding(15)
                     .kuraCardGlass(cornerRadius: 18)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editingShopping = item }
+                    .contextMenu {
+                        Button { editingShopping = item } label: {
+                            Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                        }
+                        if !item.bought {
+                            Button { buyingShoppingItem = item } label: {
+                                Label(store.isThai ? "บันทึกว่าซื้อแล้ว" : "Mark Bought", systemImage: "checkmark.circle")
+                            }
+                        }
+                        Divider()
+                        Button(role: .destructive) {
+                            pendingDeleteKind = "shopping"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                        } label: {
+                            Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                        }
+                    }
+                    }
                 }
             }
         }
@@ -581,26 +628,33 @@ struct PlanView: View {
                         : (isOwed ? Color(hex: "#10B981") : (debt.isInstallment ? Color(hex: "#F59E0B") : Color.red))
                     let progress = debt.amount > 0 ? min(1.0, max(0.0, debt.paid / debt.amount)) : 1.0
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 10) {
+                    KuraSwipeToDeleteRow(
+                        deleteLabel: store.isThai ? "ลบ" : "Delete",
+                        cornerRadius: 18,
+                        onDelete: {
+                            pendingDeleteKind = "debt"; pendingDeleteId = debt.id; pendingDeleteLabel = debt.name
+                        }
+                    ) {
+                        VStack(alignment: .leading, spacing: 10) {
                             Button {
                                 quickActionDebt = debt
                             } label: {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 12) {
                                     Circle()
                                         .fill(accent.opacity(0.18))
-                                        .frame(width: 34, height: 34)
+                                        .frame(width: 36, height: 36)
                                         .overlay(
                                             Image(systemName: debt.isSettled ? "checkmark" : (isOwed ? "arrow.down.left" : (debt.isInstallment ? "creditcard.fill" : "arrow.up.right")))
                                                 .font(store.appFont(size: 12, weight: .bold))
                                                 .foregroundStyle(accent)
                                         )
-                                    VStack(alignment: .leading, spacing: 2) {
+                                    VStack(alignment: .leading, spacing: 3) {
                                         HStack(spacing: 6) {
                                             Text(debt.name)
-                                                .font(store.appFont(size: 14, weight: .bold))
+                                                .font(store.appFont(size: 14.5, weight: .bold))
                                                 .foregroundStyle(.primary)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
                                             if debt.isInstallment {
                                                 Text(store.isThai ? "ผ่อนชำระ" : "Installment")
                                                     .font(.system(size: 10, weight: .bold))
@@ -608,42 +662,59 @@ struct PlanView: View {
                                                     .padding(.horizontal, 6)
                                                     .padding(.vertical, 2)
                                                     .background(Color.orange.opacity(0.16), in: Capsule())
+                                                    .fixedSize()
                                             }
                                         }
                                         Text(debt.isSettled
                                              ? (store.isThai ? "ปิดยอดเรียบร้อย" : "Settled")
                                              : (isOwed ? (store.isThai ? "รอรับคืน" : "Receivable") : (debt.isInstallment ? (store.isThai ? "ผ่อนชำระรายงวด" : "Installment") : (store.isThai ? "หนี้ค้างจ่าย" : "Payable"))))
-                                            .font(store.appFont(size: 11, weight: .regular))
+                                            .font(store.appFont(size: 11.5, weight: .regular))
                                             .foregroundStyle(.secondary)
                                     }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 1) {
-                                        Text(KuraDateHelper.formatMoney(debt.remaining, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                            .font(store.appFont(size: 14, weight: .bold))
-                                            .monospacedDigit()
-                                            .foregroundStyle(accent)
-                                        Text("/ " + KuraDateHelper.formatMoney(debt.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                            .font(store.appFont(size: 11, weight: .regular))
-                                            .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    HStack(spacing: 8) {
+                                        VStack(alignment: .trailing, spacing: 1) {
+                                            Text(KuraDateHelper.formatMoney(debt.remaining, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                .font(store.appFont(size: 14.5, weight: .bold))
+                                                .monospacedDigit()
+                                                .contentTransition(.numericText())
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .foregroundStyle(accent)
+                                            Text("/ " + KuraDateHelper.formatMoney(debt.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                .font(store.appFont(size: 11, weight: .regular))
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        KuraChevron()
                                     }
                                 }
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
 
-                            planIconButton(systemName: "square.and.pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
-                                editingDebt = debt
+                            ProgressView(value: progress)
+                                .tint(accent)
+                        }
+                        .padding(15)
+                        .kuraCardGlass(cornerRadius: 18, tint: accent.opacity(0.05))
+                        .contextMenu {
+                            Button { quickActionDebt = debt } label: {
+                                Label(store.isThai ? "บันทึกชำระ / ดูรายละเอียด" : "Record Payment", systemImage: "banknote")
                             }
-                            planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
+                            Button { editingDebt = debt } label: {
+                                Label(store.isThai ? "แก้ไขรายการหนี้" : "Edit Debt", systemImage: "pencil")
+                            }
+                            Divider()
+                            Button(role: .destructive) {
                                 pendingDeleteKind = "debt"; pendingDeleteId = debt.id; pendingDeleteLabel = debt.name
+                            } label: {
+                                Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                             }
                         }
-
-                        ProgressView(value: progress)
-                            .tint(accent)
                     }
-                    .padding(13)
-                    .kuraCardGlass(cornerRadius: 18, tint: accent.opacity(0.05))
                 }
             }
         }
@@ -687,68 +758,84 @@ struct PlanView: View {
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(sortedHistory) { item in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .top, spacing: 10) {
-                                Button {
-                                    editingHistory = item
-                                } label: {
-                                    Text(item.name)
-                                        .font(store.appFont(size: 14.5, weight: .bold))
-                                        .foregroundStyle(Color.primary)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                VStack(alignment: .trailing, spacing: 1) {
-                                    Text(KuraDateHelper.formatMoney(item.price, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(store.appFont(size: 14.5, weight: .bold))
-                                        .monospacedDigit()
-                                    if let sell = item.sellPrice, sell > 0 {
-                                        Text("+" + KuraDateHelper.formatMoney(sell, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                            .font(store.appFont(size: 11, weight: .semibold))
-                                            .foregroundStyle(Color.green)
-                                    }
-                                }
-                                .fixedSize()
+                        KuraSwipeToDeleteRow(
+                            deleteLabel: store.isThai ? "ลบ" : "Delete",
+                            cornerRadius: 18,
+                            onDelete: {
+                                pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
                             }
+                        ) {
+                            Button {
+                                editingHistory = item
+                            } label: {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(alignment: .top, spacing: 10) {
+                                            Text(item.name)
+                                                .font(store.appFont(size: 14.5, weight: .bold))
+                                                .foregroundStyle(Color.primary)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
 
-                            HStack(spacing: 6) {
-                                Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                                    .font(store.appFont(size: 11, weight: .regular))
-                                    .foregroundStyle(Color.secondary)
-                                    .lineLimit(1)
-                                if let pay = item.paymentStatus, !pay.isEmpty {
-                                    Text(pay)
-                                        .font(store.appFont(size: 10, weight: .semibold))
-                                        .foregroundStyle(Color.green)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.green.opacity(0.14), in: Capsule())
-                                        .lineLimit(1)
+                                            VStack(alignment: .trailing, spacing: 1) {
+                                                Text(KuraDateHelper.formatMoney(item.price, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                    .font(store.appFont(size: 14.5, weight: .bold))
+                                                    .monospacedDigit()
+                                                    .contentTransition(.numericText())
+                                                    .foregroundStyle(Color.primary)
+                                                if let sell = item.sellPrice, sell > 0 {
+                                                    Text("+" + KuraDateHelper.formatMoney(sell, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                        .font(store.appFont(size: 11, weight: .semibold))
+                                                        .foregroundStyle(Color.green)
+                                                }
+                                            }
+                                            .fixedSize()
+                                        }
+
+                                        HStack(spacing: 6) {
+                                            Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                                                .font(store.appFont(size: 11.5, weight: .regular))
+                                                .foregroundStyle(Color.secondary)
+                                                .lineLimit(1)
+                                            if let pay = item.paymentStatus, !pay.isEmpty {
+                                                Text(pay)
+                                                    .font(store.appFont(size: 10, weight: .semibold))
+                                                    .foregroundStyle(Color.green)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.green.opacity(0.14), in: Capsule())
+                                                    .lineLimit(1)
+                                            }
+                                            if let del = item.deliveryStatus, !del.isEmpty {
+                                                Text(del)
+                                                    .font(store.appFont(size: 10, weight: .semibold))
+                                                    .foregroundStyle(Color.blue)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.blue.opacity(0.14), in: Capsule())
+                                                    .lineLimit(1)
+                                            }
+                                        }
+                                    }
+                                    KuraChevron()
                                 }
-                                if let del = item.deliveryStatus, !del.isEmpty {
-                                    Text(del)
-                                        .font(store.appFont(size: 10, weight: .semibold))
-                                        .foregroundStyle(Color.blue)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.blue.opacity(0.14), in: Capsule())
-                                        .lineLimit(1)
+                                .padding(15)
+                                .kuraCardGlass(cornerRadius: 18)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button { editingHistory = item } label: {
+                                    Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
                                 }
-                                Spacer(minLength: 4)
-                                planIconButton(systemName: "square.and.pencil", tint: Color.primary.opacity(0.8), bg: KuraPalette.canvas(for: scheme)) {
-                                    editingHistory = item
-                                }
-                                planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
+                                Button(role: .destructive) {
                                     pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                                } label: {
+                                    Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                                 }
                             }
                         }
-                        .padding(13)
-                        .kuraCardGlass(cornerRadius: 18)
                     }
                 }
             }

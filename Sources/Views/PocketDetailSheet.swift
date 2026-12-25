@@ -181,30 +181,35 @@ struct PocketDetailSheet: View {
                                     let displayedTxs = showAllHistory ? pocketTxs : Array(pocketTxs.prefix(40))
                                     VStack(spacing: 0) {
                                         ForEach(Array(displayedTxs.enumerated()), id: \.element.id) { idx, tx in
-                                            HStack(spacing: 10) {
+                                            KuraSwipeToDeleteRow(
+                                                deleteLabel: store.isThai ? "ลบ" : "Delete",
+                                                onDelete: { pendingDeleteTx = tx }
+                                            ) {
                                                 Button {
                                                     editingTx = tx
                                                 } label: {
-                                                    HStack(spacing: 10) {
+                                                    HStack(spacing: 12) {
                                                         Circle()
                                                             .fill(tx.type == "income" ? Color.green.opacity(0.18) : (tx.type == "transfer" ? Color.blue.opacity(0.18) : Color.red.opacity(0.16)))
-                                                            .frame(width: 34, height: 34)
+                                                            .frame(width: 36, height: 36)
                                                             .overlay(
                                                                 Image(systemName: tx.type == "income" ? "arrow.down.left" : (tx.type == "transfer" ? "arrow.left.arrow.right" : "arrow.up.right"))
                                                                     .font(store.appFont(size: 12, weight: .bold))
                                                                     .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .red))
                                                             )
-                                                        VStack(alignment: .leading, spacing: 2) {
+                                                        VStack(alignment: .leading, spacing: 3) {
                                                             Text(tx.title)
-                                                                .font(store.appFont(size: 14, weight: .medium))
+                                                                .font(store.appFont(size: 14.5, weight: .medium))
                                                                 .foregroundStyle(.primary)
-                                                                .lineLimit(1)
+                                                                .lineLimit(2)
+                                                                .multilineTextAlignment(.leading)
                                                             Text(KuraDateHelper.displayDateHeader(tx.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((tx.note?.isEmpty == false) ? " · \(tx.note!)" : ""))
-                                                                .font(store.appFont(size: 11, weight: .regular))
+                                                                .font(store.appFont(size: 11.5, weight: .regular))
                                                                 .foregroundStyle(.secondary)
                                                                 .lineLimit(1)
                                                         }
-                                                        Spacer(minLength: 4)
+                                                        .frame(maxWidth: .infinity, alignment: .leading)
+
                                                         let txPrefix: String = {
                                                             if tx.type == "income" { return "+" }
                                                             if tx.type == "expense" { return "-" }
@@ -212,37 +217,35 @@ struct PocketDetailSheet: View {
                                                             if let signed = tx.signedAmount, tx.toPocketId == nil { return signed >= 0 ? "+" : "-" }
                                                             return "-"
                                                         }()
-                                                        Text(txPrefix + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                                            .font(store.appFont(size: 14, weight: .semibold))
-                                                            .monospacedDigit()
-                                                            .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
+                                                        HStack(spacing: 8) {
+                                                            Text(txPrefix + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                                .font(store.appFont(size: 14.5, weight: .semibold))
+                                                                .monospacedDigit()
+                                                                .contentTransition(.numericText())
+                                                                .lineLimit(1)
+                                                                .fixedSize(horizontal: true, vertical: false)
+                                                                .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
+                                                            KuraChevron()
+                                                        }
                                                     }
+                                                    .padding(.horizontal, 14)
+                                                    .padding(.vertical, 13)
                                                     .contentShape(Rectangle())
                                                 }
                                                 .buttonStyle(.plain)
-
-                                                Button {
-                                                    editingTx = tx
-                                                } label: {
-                                                    Image(systemName: "square.and.pencil")
-                                                        .font(store.appFont(size: 12, weight: .regular))
-                                                        .foregroundStyle(.secondary)
-                                                        .frame(width: 28, height: 28)
+                                                .contextMenu {
+                                                    Button {
+                                                        editingTx = tx
+                                                    } label: {
+                                                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                                                    }
+                                                    Button(role: .destructive) {
+                                                        pendingDeleteTx = tx
+                                                    } label: {
+                                                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                                                    }
                                                 }
-                                                .buttonStyle(.plain)
-
-                                                Button(role: .destructive) {
-                                                    pendingDeleteTx = tx
-                                                } label: {
-                                                    Image(systemName: "trash")
-                                                        .font(store.appFont(size: 12, weight: .regular))
-                                                        .foregroundStyle(.red.opacity(0.8))
-                                                        .frame(width: 28, height: 28)
-                                                }
-                                                .buttonStyle(.plain)
                                             }
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 10)
 
                                             if idx < displayedTxs.count - 1 {
                                                 Divider().padding(.leading, 54)
@@ -271,6 +274,7 @@ struct PocketDetailSheet: View {
                 }
             }
             .background(KuraAmbientBackdrop())
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(pocket?.name ?? (store.isThai ? "กระเป๋าเงิน" : "Pocket"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

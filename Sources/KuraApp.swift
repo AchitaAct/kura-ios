@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct KuraApp: App {
     @StateObject private var store = KuraStore()
+    @ObservedObject private var deepLink = KuraDeepLinkCenter.shared
     @State private var showSplash: Bool = true
 
     var body: some Scene {
@@ -25,6 +26,21 @@ struct KuraApp: App {
             .preferredColorScheme(store.preferredColorScheme)
             .font(store.appFont(size: 15, weight: .regular))
             .tint(store.accentColor)
+            .onAppear {
+                KuraWindowKeyboardDismissController.shared.installIfNeeded()
+                if deepLink.shouldSkipSplash {
+                    showSplash = false
+                    deepLink.shouldSkipSplash = false
+                }
+            }
+            .onChange(of: deepLink.shouldSkipSplash) { _, skip in
+                if skip {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        showSplash = false
+                    }
+                    deepLink.shouldSkipSplash = false
+                }
+            }
         }
     }
 }

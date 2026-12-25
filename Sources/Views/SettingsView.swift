@@ -191,7 +191,8 @@ struct SettingsView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
-            .navigationTitle(store.isThai ? "ตั้งค่า" : "Settings")
+            .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(store.isThai ? "ตั้งค่า" : "Settings")
             .navigationBarTitleDisplayMode(.large)
             .navigationDestination(for: Route.self) { route in
                 switch route {

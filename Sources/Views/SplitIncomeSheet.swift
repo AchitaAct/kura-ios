@@ -139,6 +139,8 @@ struct SplitIncomeSheet: View {
                     Text(store.isThai ? "กติกาการแบ่งเข้ากระเป๋า" : "Allocation Rules")
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(store.isThai ? "แบ่งรายรับอัตโนมัติ" : "Split Income")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

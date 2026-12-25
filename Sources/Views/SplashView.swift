@@ -596,79 +596,85 @@ private struct ScreenSlapState {
     let opacity: Double
     let blur: CGFloat
     let cornerCurl: Double
+    let unrollProgress: Double
 
     static func compute(elapsed: Double, screenW: CGFloat, screenH: CGFloat) -> ScreenSlapState {
-        // Phase 0: Before launch (0.00 - 0.08s) or after fully drifted away
-        if elapsed < 0.08 || elapsed > 2.04 {
+        // Phase 0: Before launch (0.00 - 0.05s) or after fully drifted away
+        if elapsed < 0.05 || elapsed > 2.28 {
             return ScreenSlapState(
-                visible: false, posX: screenW * 0.42, posY: screenH * 0.40,
-                scale: 0.16, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0
+                visible: false, posX: screenW * 0.22, posY: screenH * 0.26,
+                scale: 0.10, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0,
+                cornerCurl: 0, unrollProgress: 0
             )
         }
 
         // Asymmetrical, slightly crooked landing spot on the glass
-        let slapTargetX: CGFloat = screenW * 0.55
-        let slapTargetY: CGFloat = screenH * 0.47
-        let landingAngle: Double = -11.5
+        let slapTargetX: CGFloat = screenW * 0.54
+        let slapTargetY: CGFloat = screenH * 0.46
+        let landingAngle: Double = -10.5
 
-        // Phase 1: Gently floats & drifts on the wind onto the glass off-center & crooked (0.08s -> 0.68s)
-        if elapsed < 0.68 {
-            let p: Double = (elapsed - 0.08) / 0.60
-            // Smooth wind-cushion curve: builds steadily then settles softly onto the glass
+        // Phase 1: Longer wind-carried S-curve travel -> rolling curl & unfurl onto the glass (0.05s -> 0.88s)
+        if elapsed < 0.88 {
+            let p: Double = (elapsed - 0.05) / 0.83
             let smoothP: Double = p * p * (3.0 - 2.0 * p)
-            let approachEase: Double = 1.0 - pow(1.0 - p, 2.05)
+            let approachEase: Double = 1.0 - pow(1.0 - p, 2.25)
 
-            let startX: CGFloat = screenW * 0.36
-            let startY: CGFloat = screenH * 0.35
-            let windSwayX: CGFloat = CGFloat(sin(p * Double.pi * 1.35) * -28.0 * (1.0 - p))
-            let windArcY: CGFloat = CGFloat(-sin(p * Double.pi) * 30.0)
+            // Starts deeper & farther off-center so you clearly see the talisman travel on the wind
+            let startX: CGFloat = screenW * 0.18
+            let startY: CGFloat = screenH * 0.24
+            let windSwayX: CGFloat = CGFloat(sin(p * Double.pi * 1.85) * 48.0 * (1.0 - p * 0.85))
+            let windArcY: CGFloat = CGFloat(-sin(p * Double.pi * 1.15) * 58.0 * (1.0 - p * 0.45))
 
             let posX: CGFloat = startX + (slapTargetX - startX) * CGFloat(smoothP) + windSwayX
             let posY: CGFloat = startY + (slapTargetY - startY) * CGFloat(smoothP) + windArcY
-            let scale: CGFloat = 0.16 + CGFloat(approachEase) * 0.85
+            let scale: CGFloat = 0.10 + CGFloat(approachEase) * 0.91
 
-            // Paper flutters gently in 3D as it floats closer, flattening out as it touches the glass
+            // Paper tumbles on the wind first, then curls and gradually unrolls flat onto the glass
+            let unrollT: Double = max(0.0, min(1.0, (p - 0.52) / 0.48))
+            let unrollSmooth: Double = unrollT * unrollT * (3.0 - 2.0 * unrollT)
             let settle: Double = 1.0 - smoothP
-            let rotY: Double = settle * (-36.0 + sin(p * Double.pi * 2.0) * 14.0)
-            let rotX: Double = settle * (22.0 + cos(p * Double.pi * 1.5) * 10.0)
-            let rotZ: Double = 13.0 + smoothP * (landingAngle - 13.0) + sin(p * Double.pi) * 6.5
-            let opacity: Double = min(1.0, p * 3.0)
-            let blur: CGFloat = CGFloat(max(0.0, settle * 2.2))
+
+            let rotY: Double = (1.0 - unrollSmooth) * (-54.0 + sin(p * Double.pi * 2.4) * 20.0)
+            let rotX: Double = (1.0 - unrollSmooth) * (44.0 + cos(p * Double.pi * 1.8) * 14.0)
+            let rotZ: Double = 24.0 + smoothP * (landingAngle - 24.0) + sin(p * Double.pi * 1.5) * 10.0 * settle
+            let opacity: Double = min(1.0, p * 3.4)
+            let blur: CGFloat = CGFloat(max(0.0, (1.0 - unrollSmooth) * 2.4))
+            let cornerCurl: Double = (1.0 - unrollSmooth) * 30.0 + 1.5
 
             return ScreenSlapState(
                 visible: true, posX: posX, posY: posY, scale: scale,
                 rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: blur,
-                cornerCurl: settle * 18.0
+                cornerCurl: cornerCurl, unrollProgress: unrollSmooth
             )
         }
 
-        // Phase 2: Clings crookedly to the glass & slowly begins to slip downward (0.68s -> 1.04s)
-        if elapsed < 1.04 {
-            let stickT: Double = (elapsed - 0.68) / 0.36
-            let softSettle: Double = exp(-stickT * 9.0) * cos(stickT * 18.0) * 0.018
+        // Phase 2: Clings crookedly to the glass & slowly begins to slip downward (0.88s -> 1.26s)
+        if elapsed < 1.26 {
+            let stickT: Double = (elapsed - 0.88) / 0.38
+            let softSettle: Double = exp(-stickT * 9.0) * cos(stickT * 17.0) * 0.015
             let scale: CGFloat = 1.01 + CGFloat(softSettle)
             let creepCurve: Double = stickT * stickT
-            let posX: CGFloat = slapTargetX - CGFloat(creepCurve * 7.0)
+            let posX: CGFloat = slapTargetX - CGFloat(creepCurve * 7.5)
             let posY: CGFloat = slapTargetY + CGFloat(creepCurve * 16.0)
-            let rotZ: Double = landingAngle - creepCurve * 1.8 + sin(elapsed * 16.0) * 0.25
-            let cornerCurl: Double = 1.5 + creepCurve * 4.5
+            let rotZ: Double = landingAngle - creepCurve * 1.8 + sin(elapsed * 15.0) * 0.22
+            let cornerCurl: Double = 1.5 + creepCurve * 5.0
 
             return ScreenSlapState(
                 visible: true, posX: posX, posY: posY, scale: scale,
-                rotX: creepCurve * 2.0, rotY: 0.0, rotZ: rotZ, opacity: 1.0, blur: 0.0,
-                cornerCurl: cornerCurl
+                rotX: creepCurve * 2.2, rotY: 0.0, rotZ: rotZ, opacity: 1.0, blur: 0.0,
+                cornerCurl: cornerCurl, unrollProgress: 1.0
             )
         }
 
-        // Phase 3: Gradually peels & slides diagonally off the bottom of the screen (1.04s -> 2.04s)
-        let slideT: Double = min(1.0, (elapsed - 1.04) / 1.00)
+        // Phase 3: Gradually peels & slides diagonally off the bottom of the screen (1.26s -> 2.28s)
+        let slideT: Double = min(1.0, (elapsed - 1.26) / 1.02)
         let slipCurve: Double = pow(slideT, 1.72)
-        let driftX: CGFloat = CGFloat(sin(slideT * 2.4) * 14.0 - slipCurve * 46.0)
+        let driftX: CGFloat = CGFloat(sin(slideT * 2.4) * 14.0 - slipCurve * 48.0)
         let dropY: CGFloat = CGFloat(slipCurve) * (screenH * 1.26)
-        let posX: CGFloat = slapTargetX - 7.0 + driftX
+        let posX: CGFloat = slapTargetX - 7.5 + driftX
         let posY: CGFloat = slapTargetY + 16.0 + dropY
         let scale: CGFloat = 1.01 - CGFloat(slipCurve) * 0.06
-        let rotX: Double = 2.0 + slipCurve * 16.0
+        let rotX: Double = 2.2 + slipCurve * 17.0
         let rotY: Double = sin(slideT * 3.2) * 6.5
         let rotZ: Double = (landingAngle - 1.8) - slipCurve * 11.5
         let opacity: Double = slideT < 0.72 ? 1.0 : max(0.0, 1.0 - (slideT - 0.72) / 0.28)
@@ -676,12 +682,12 @@ private struct ScreenSlapState {
         return ScreenSlapState(
             visible: opacity > 0.01, posX: posX, posY: posY, scale: scale,
             rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: CGFloat(slipCurve * 1.2),
-            cornerCurl: 6.0 + slipCurve * 24.0
+            cornerCurl: 6.5 + slipCurve * 26.0, unrollProgress: 1.0
         )
     }
 }
 
-/// Full-screen Washi sealing ofuda that slaps completely across the iPhone glass before peeling & sliding down!
+/// Full-screen Aged Washi sealing ofuda that travels on the wind, unrolls onto the iPhone glass, then slides down!
 private struct ScreenSlapTalismanView: View {
     let state: ScreenSlapState
     let screenW: CGFloat
@@ -692,64 +698,131 @@ private struct ScreenSlapTalismanView: View {
         let h: CGFloat = screenH * 1.08
 
         ZStack {
-            // Weathered cream-ochre Washi paper sheet filling the entire screen
+            // Deeply aged tea-stained Washi parchment gradient
             RoundedRectangle(cornerRadius: 6.0, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color(hex: "#E8DAC0"), Color(hex: "#D0BE9B"), Color(hex: "#B29C79")],
+                        colors: [
+                            Color(hex: "#DFCBA8"),
+                            Color(hex: "#C5AA7E"),
+                            Color(hex: "#B4966A"),
+                            Color(hex: "#967950")
+                        ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
 
-            // Authentic Washi paper grain fibers, creases + double vermilion shrine border
+            // Aged Washi paper grain: tea-stain foxing spots, fold creases, fibers, deckled wear & double vermilion border
             Canvas { ctx, size in
-                for i in 0..<42 {
-                    let fy: CGFloat = size.height * CGFloat((i * 19 + 5) % 94 + 3) / 100.0
-                    let fx1: CGFloat = CGFloat((i * 23) % 58) / 100.0 * size.width
-                    let fx2: CGFloat = fx1 + size.width * (0.20 + CGFloat(i % 4) * 0.08)
-                    var fp = Path()
-                    fp.move(to: CGPoint(x: fx1, y: fy))
-                    fp.addLine(to: CGPoint(x: fx2, y: fy + (i % 2 == 0 ? 2.4 : -2.0)))
-                    ctx.stroke(fp, with: .color(Color(hex: "#6E5A3E").opacity(0.22)), lineWidth: 1.1)
+                // 1. Soft tea-stained & foxing age blotches
+                let spots: [(CGFloat, CGFloat, CGFloat, Double)] = [
+                    (0.14, 0.12, 0.22, 0.14),
+                    (0.84, 0.18, 0.20, 0.12),
+                    (0.22, 0.52, 0.26, 0.10),
+                    (0.78, 0.64, 0.24, 0.14),
+                    (0.16, 0.86, 0.28, 0.16),
+                    (0.86, 0.88, 0.22, 0.15),
+                    (0.50, 0.28, 0.18, 0.08),
+                    (0.44, 0.78, 0.20, 0.09)
+                ]
+                for (sx, sy, sr, op) in spots {
+                    let radius = min(size.width, size.height) * sr
+                    let rect = CGRect(
+                        x: size.width * sx - radius,
+                        y: size.height * sy - radius,
+                        width: radius * 2,
+                        height: radius * 2
+                    )
+                    ctx.fill(
+                        Path(ellipseIn: rect),
+                        with: .radialGradient(
+                            Gradient(colors: [
+                                Color(hex: "#5C3F1E").opacity(op),
+                                Color(hex: "#6B4B26").opacity(op * 0.45),
+                                Color.clear
+                            ]),
+                            center: CGPoint(x: rect.midX, y: rect.midY),
+                            startRadius: 2,
+                            endRadius: radius
+                        )
+                    )
                 }
 
-                // Subtle diagonal paper creases
-                var crease1 = Path()
-                crease1.move(to: CGPoint(x: 0, y: size.height * 0.34))
-                crease1.addLine(to: CGPoint(x: size.width, y: size.height * 0.42))
-                ctx.stroke(crease1, with: .color(Color.black.opacity(0.07)), lineWidth: 3.0)
+                // 2. Tiny aged paper foxing speckles
+                for i in 0..<56 {
+                    let px = CGFloat((i * 37 + 11) % 96 + 2) / 100.0 * size.width
+                    let py = CGFloat((i * 53 + 7) % 96 + 2) / 100.0 * size.height
+                    let r: CGFloat = CGFloat(1.2 + Double(i % 4) * 0.9)
+                    ctx.fill(
+                        Path(ellipseIn: CGRect(x: px, y: py, width: r, height: r)),
+                        with: .color(Color(hex: "#4E341A").opacity(0.18 + Double(i % 3) * 0.06))
+                    )
+                }
 
-                var crease2 = Path()
-                crease2.move(to: CGPoint(x: 0, y: size.height * 0.70))
-                crease2.addLine(to: CGPoint(x: size.width, y: size.height * 0.64))
-                ctx.stroke(crease2, with: .color(Color.black.opacity(0.06)), lineWidth: 2.4)
+                // 3. Rich multi-tone Washi fibers
+                for i in 0..<64 {
+                    let fy: CGFloat = size.height * CGFloat((i * 17 + 3) % 96 + 2) / 100.0
+                    let fx1: CGFloat = CGFloat((i * 29) % 68) / 100.0 * size.width
+                    let fx2: CGFloat = fx1 + size.width * (0.14 + CGFloat(i % 5) * 0.06)
+                    var fp = Path()
+                    fp.move(to: CGPoint(x: fx1, y: fy))
+                    fp.addLine(to: CGPoint(x: fx2, y: fy + (i % 2 == 0 ? 2.6 : -2.2)))
+                    let fiberColor = (i % 3 == 0)
+                        ? Color(hex: "#F2E5CA").opacity(0.24)
+                        : Color(hex: "#584228").opacity(0.24)
+                    ctx.stroke(fp, with: .color(fiberColor), lineWidth: i % 4 == 0 ? 1.4 : 0.9)
+                }
 
+                // 4. Aged horizontal & diagonal fold creases (shadow + subtle pale ridge)
+                let creases: [(CGPoint, CGPoint, CGFloat)] = [
+                    (CGPoint(x: 0, y: size.height * 0.31), CGPoint(x: size.width, y: size.height * 0.37), 2.8),
+                    (CGPoint(x: 0, y: size.height * 0.67), CGPoint(x: size.width, y: size.height * 0.62), 2.4),
+                    (CGPoint(x: size.width * 0.04, y: size.height * 0.14), CGPoint(x: size.width * 0.42, y: size.height * 0.02), 1.8),
+                    (CGPoint(x: size.width * 0.56, y: size.height * 0.98), CGPoint(x: size.width * 0.98, y: size.height * 0.80), 2.0)
+                ]
+                for (p1, p2, lw) in creases {
+                    var shadowPath = Path()
+                    shadowPath.move(to: p1)
+                    shadowPath.addLine(to: p2)
+                    ctx.stroke(shadowPath, with: .color(Color(hex: "#2C1D0E").opacity(0.14)), lineWidth: lw)
+
+                    var ridgePath = Path()
+                    ridgePath.move(to: CGPoint(x: p1.x, y: p1.y + lw * 0.8))
+                    ridgePath.addLine(to: CGPoint(x: p2.x, y: p2.y + lw * 0.8))
+                    ctx.stroke(ridgePath, with: .color(Color(hex: "#F5E8CE").opacity(0.16)), lineWidth: lw * 0.6)
+                }
+
+                // 5. Subtle frayed/worn edge darkening along the perimeter
+                let edgeRect = CGRect(origin: .zero, size: size)
+                ctx.stroke(Path(edgeRect), with: .color(Color(hex: "#3E2914").opacity(0.32)), lineWidth: 18.0)
+
+                // 6. Double vermilion shrine border (slightly aged/dry-ink look)
                 let outerPadX: CGFloat = size.width * 0.08
                 let outerPadY: CGFloat = size.height * 0.08
                 let innerPadX: CGFloat = outerPadX + 9.0
                 let innerPadY: CGFloat = outerPadY + 9.0
                 ctx.stroke(
                     Path(CGRect(x: outerPadX, y: outerPadY, width: size.width - outerPadX * 2, height: size.height - outerPadY * 2)),
-                    with: .color(Color(hex: "#9B251B").opacity(0.86)),
+                    with: .color(Color(hex: "#8E2218").opacity(0.82)),
                     lineWidth: 4.0
                 )
                 ctx.stroke(
                     Path(CGRect(x: innerPadX, y: innerPadY, width: size.width - innerPadX * 2, height: size.height - innerPadY * 2)),
-                    with: .color(Color(hex: "#9B251B").opacity(0.54)),
+                    with: .color(Color(hex: "#8E2218").opacity(0.48)),
                     lineWidth: 1.6
                 )
             }
 
-            // Giant vertical Japanese brush calligraphy + vermilion Hanko seals
+            // Giant vertical Japanese brush calligraphy + vermilion Hanko seals (weathered dry-ink look)
             VStack(spacing: 18) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(Color(hex: "#A6261C").opacity(0.90), lineWidth: 3.5)
+                        .stroke(Color(hex: "#952218").opacity(0.82), lineWidth: 3.5)
                         .frame(width: 64, height: 64)
                     Text("蔵印")
                         .font(.system(size: 24, weight: .black, design: .serif))
-                        .foregroundStyle(Color(hex: "#A6261C").opacity(0.90))
+                        .foregroundStyle(Color(hex: "#952218").opacity(0.82))
                 }
                 .rotationEffect(.degrees(-5))
 
@@ -760,25 +833,42 @@ private struct ScreenSlapTalismanView: View {
                     Text("護")
                 }
                 .font(.system(size: 88, weight: .black, design: .serif))
-                .foregroundStyle(Color(hex: "#18110C").opacity(0.92))
+                .foregroundStyle(Color(hex: "#1C130C").opacity(0.86))
+                .shadow(color: Color(hex: "#3E2914").opacity(0.20), radius: 1.5, x: 1, y: 1)
 
                 ZStack {
                     Circle()
-                        .stroke(Color(hex: "#A6261C").opacity(0.85), lineWidth: 3.0)
+                        .stroke(Color(hex: "#952218").opacity(0.78), lineWidth: 3.0)
                         .frame(width: 54, height: 54)
                     Text("秘蔵")
                         .font(.system(size: 18, weight: .black, design: .serif))
-                        .foregroundStyle(Color(hex: "#A6261C").opacity(0.85))
+                        .foregroundStyle(Color(hex: "#952218").opacity(0.78))
                 }
                 .rotationEffect(.degrees(6))
             }
 
-            // Subtle glass-contact vignette & top-edge peel sheen
+            // Dynamic rolling/unfurling crease shadow sweep as the paper curls flat onto the glass
+            let curlFactor: Double = max(0.0, 1.0 - state.unrollProgress)
+            if curlFactor > 0.02 {
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.32 * curlFactor),
+                        Color.white.opacity(0.18 * curlFactor),
+                        Color.clear,
+                        Color.black.opacity(0.24 * curlFactor)
+                    ],
+                    startPoint: UnitPoint(x: 0.5, y: max(0.0, state.unrollProgress - 0.35)),
+                    endPoint: UnitPoint(x: 0.5, y: min(1.0, state.unrollProgress + 0.35))
+                )
+            }
+
+            // Aged parchment vignette & subtle glass-contact sheen
             LinearGradient(
                 colors: [
-                    Color.white.opacity(min(0.18, state.cornerCurl * 0.008)),
+                    Color(hex: "#2D1E0F").opacity(0.16),
+                    Color.white.opacity(min(0.14, state.cornerCurl * 0.006)),
                     Color.clear,
-                    Color.black.opacity(0.16)
+                    Color(hex: "#25180B").opacity(0.26)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -788,13 +878,13 @@ private struct ScreenSlapTalismanView: View {
         .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                .stroke(Color(hex: "#45321E").opacity(0.55), lineWidth: 1.0)
+                .stroke(Color(hex: "#3A2715").opacity(0.62), lineWidth: 1.2)
         )
         .compositingGroup()
-        .shadow(color: Color.black.opacity(0.72), radius: 14, x: 4, y: 10)
-        .scaleEffect(state.scale)
-        .rotation3DEffect(.degrees(state.rotY), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
-        .rotation3DEffect(.degrees(state.rotX), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.45)
+        .shadow(color: Color.black.opacity(0.75), radius: 14, x: 4, y: 10)
+        .scaleEffect(x: state.scale, y: state.scale * CGFloat(0.76 + 0.24 * state.unrollProgress))
+        .rotation3DEffect(.degrees(state.rotY), axis: (x: 0, y: 1, z: 0), perspective: 0.42)
+        .rotation3DEffect(.degrees(state.rotX), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.42)
         .rotationEffect(.degrees(state.rotZ))
         .blur(radius: state.blur)
         .position(x: state.posX, y: state.posY)
@@ -856,7 +946,7 @@ struct SplashView: View {
                 let interiorReveal: Double = max(peekProgress, isOpening ? min(1.0, elapsedSinceUnseal * 3.0) : 0.0)
                 let slapState = isOpening
                     ? ScreenSlapState.compute(elapsed: elapsedSinceUnseal, screenW: w, screenH: h)
-                    : ScreenSlapState(visible: false, posX: w * 0.5, posY: h * 0.45, scale: 0.2, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0)
+                    : ScreenSlapState(visible: false, posX: w * 0.22, posY: h * 0.26, scale: 0.10, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0, unrollProgress: 0)
 
                 ZStack {
                     // 0. Deepest Pitch-Black Void
@@ -1116,10 +1206,10 @@ struct SplashView: View {
                                     beginDoorPeek()
                                 }
                                 peekWorkItem = work
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: work)
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: work)
                             } else if isPeeking {
                                 let dy = pressStartPoint.y - value.location.y
-                                if dy > 52 {
+                                if dy > 34 {
                                     peekWorkItem?.cancel()
                                     peekWorkItem = nil
                                     isPressing = false
@@ -1149,7 +1239,7 @@ struct SplashView: View {
             physics.start()
             Task { await store.performBackgroundLaunchSync() }
             Task {
-                try? await Task.sleep(nanoseconds: 650_000_000)
+                try? await Task.sleep(nanoseconds: 240_000_000)
                 await MainActor.run {
                     withAnimation(.easeOut(duration: 0.45)) {
                         isReady = true
@@ -1236,23 +1326,23 @@ struct SplashView: View {
         }
 
         // Soft tactile paper-land haptic right as the floating talisman settles onto the glass (0.68s)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.68) {
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.85)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.86) {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.88)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.92) {
-            withAnimation(.easeIn(duration: 0.52)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.12) {
+            withAnimation(.easeIn(duration: 0.56)) {
                 exitDarkVeilOpacity = 0.94
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.84) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.04) {
             withAnimation(.easeOut(duration: 0.30)) {
                 sceneOpacity = 0.0
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.14) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.34) {
             physics.stop()
             onFinished()
         }

@@ -376,9 +376,7 @@ struct GoalsView: View {
 
                     Spacer()
 
-                    Image(systemName: "square.and.pencil")
-                        .font(store.appFont(size: 12, weight: .regular))
-                        .foregroundStyle(.secondary)
+                    KuraChevron()
                 }
 
                 HStack(alignment: .firstTextBaseline) {
@@ -453,9 +451,7 @@ struct GoalsView: View {
 
                     Spacer()
 
-                    Image(systemName: "square.and.pencil")
-                        .font(store.appFont(size: 12, weight: .regular))
-                        .foregroundStyle(.secondary)
+                    KuraChevron()
                 }
 
                 HStack(alignment: .firstTextBaseline) {
@@ -631,7 +627,10 @@ struct GoalsView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(filteredPortfolio.enumerated()), id: \.element.id) { idx, item in
-                            HStack(spacing: 10) {
+                            KuraSwipeToDeleteRow(
+                                deleteLabel: store.isThai ? "ลบ" : "Delete",
+                                onDelete: { pendingDeletePortfolio = item }
+                            ) {
                                 Button {
                                     editingPortfolio = item
                                 } label: {
@@ -645,9 +644,10 @@ struct GoalsView: View {
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(item.name)
-                                                .font(store.appFont(size: 14, weight: .semibold))
+                                                .font(store.appFont(size: 14.5, weight: .semibold))
                                                 .foregroundStyle(.primary)
-                                                .lineLimit(1)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
                                             Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((item.note?.isEmpty == false) ? " · \(item.note!)" : ""))
                                                 .font(store.appFont(size: 11, weight: .regular))
                                                 .foregroundStyle(.secondary)
@@ -673,35 +673,24 @@ struct GoalsView: View {
                                                 }
                                             }
                                         }
+                                        KuraChevron()
                                     }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 13)
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-
-                                Button {
-                                    editingPortfolio = item
-                                } label: {
-                                    Image(systemName: "square.and.pencil")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(Color.primary.opacity(0.75))
-                                        .frame(width: 34, height: 34)
-                                        .background(KuraPalette.canvas(for: scheme), in: Circle())
+                                .contextMenu {
+                                    Button { editingPortfolio = item } label: {
+                                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        pendingDeletePortfolio = item
+                                    } label: {
+                                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                                    }
                                 }
-                                .buttonStyle(.plain)
-
-                                Button(role: .destructive) {
-                                    pendingDeletePortfolio = item
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundStyle(Color.red.opacity(0.85))
-                                        .frame(width: 34, height: 34)
-                                        .background(Color.red.opacity(0.10), in: Circle())
-                                }
-                                .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
 
                             if idx < filteredPortfolio.count - 1 {
                                 Divider().padding(.leading, 56)

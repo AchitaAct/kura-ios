@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootTabView: View {
     @EnvironmentObject private var store: KuraStore
+    @ObservedObject private var deepLink = KuraDeepLinkCenter.shared
 
     @State private var selectedTab: Int = 0
     @State private var planSection: Int = 0
@@ -145,6 +146,19 @@ struct RootTabView: View {
                 .environmentObject(store)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
+        }
+        .sensoryFeedback(.selection, trigger: selectedTab)
+        .onAppear {
+            if let pending = deepLink.pendingQuickLogType {
+                quickLogType = pending
+                deepLink.pendingQuickLogType = nil
+            }
+        }
+        .onChange(of: deepLink.pendingQuickLogType) { _, pending in
+            if let pending {
+                quickLogType = pending
+                deepLink.pendingQuickLogType = nil
+            }
         }
     }
 }

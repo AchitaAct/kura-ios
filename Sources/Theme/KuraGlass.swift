@@ -358,8 +358,9 @@ struct KuraAdaptiveGlassModifier: ViewModifier {
             .background(
                 shape.fill(KuraPalette.card(for: scheme))
             )
+            .clipShape(shape)
             .overlay(
-                shape.strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 0.85)
+                shape.strokeBorder(borderColor ?? KuraPalette.hairline(for: scheme), lineWidth: 0.85)
             )
             .shadow(
                 color: scheme == .dark ? Color.clear : Color.black.opacity(0.035),
@@ -983,5 +984,187 @@ struct TagManagerSheet: View {
                 }
             }
         }
+    }
+}
+
+
+// MARK: - Apple-Native Keyboard Dismissal (Tap Outside + Done Toolbar)
+
+@MainActor
+func kuraHideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// Installs a non-blocking window tap recognizer so tapping anywhere outside a text field dismisses the keyboard.
+final class KuraWindowKeyboardDismissController: NSObject, UIGestureRecognizerDelegate {
+    static let shared = KuraWindowKeyboardDismissController()
+    private weak var installedWindow: UIWindow?
+
+    @MainActor
+    func installIfNeeded() {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else {
+            return
+        }
+        if installedWindow === window { return }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleWindowTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        window.addGestureRecognizer(tap)
+        installedWindow = window
+    }
+
+    @objc private func handleWindowTap() {
+        Task { @MainActor in
+            kuraHideKeyboard()
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var view: UIView? = touch.view
+        while let current = view {
+            if current is UITextField || current is UITextView || current is UISearchBar {
+                return false
+            }
+            view = current.superview
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return true
+    }
+}
+
+extension View {
+    func kuraKeyboardDoneToolbar(isThai: Bool) -> some View {
+        self.toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(isThai ? "เสร็จสิ้น" : "Done") {
+                    kuraHideKeyboard()
+                }
+                .fontWeight(.semibold)
+            }
+        }
+    }
+}
+
+// MARK: - Sleek iOS Disclosure Chevron & Swipe-Left-Then-Tap-to-Delete Row
+
+struct KuraChevron: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(Color.secondary.opacity(0.45))
+    }
+}
+
+/// Custom swipe-left-to-reveal Delete row for ScrollView / LazyVStack cards.
+/// Requires swiping left to reveal the red Delete button, then tapping Delete to confirm.
+struct KuraSwipeToDeleteRow<Content: View>: View {
+    let deleteLabel: String
+    let cornerRadius: CGFloat
+    let onDelete: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    @State private var offsetX: CGFloat = 0
+    @State private var isOpen: Bool = false
+    @State private var isDraggingHorizontally: Bool? = nil
+
+    private let revealWidth: CGFloat = 78
+
+    init(
+        deleteLabel: String = "ลบ",
+        cornerRadius: CGFloat = 0,
+        onDelete: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.deleteLabel = deleteLabel
+        self.cornerRadius = cornerRadius
+        self.onDelete = onDelete
+        self.content = content
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offsetX < -2 || isOpen {
+                Button(role: .destructive) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        offsetX = 0
+                        isOpen = false
+                    }
+                    onDelete()
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "trash.fill")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(deleteLabel)
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: revealWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color.red)
+                }
+                .buttonStyle(.plain)
+            }
+
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .offset(x: offsetX)
+                .overlay {
+                    if isOpen {
+                        Color.black.opacity(0.001)
+                            .offset(x: offsetX)
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    offsetX = 0
+                                    isOpen = false
+                                }
+                            }
+                    }
+                }
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 16, coordinateSpace: .local)
+                        .onChanged { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if isDraggingHorizontally == nil {
+                                if abs(dx) > abs(dy) * 1.35 {
+                                    isDraggingHorizontally = true
+                                } else if abs(dy) > 10 {
+                                    isDraggingHorizontally = false
+                                }
+                            }
+                            guard isDraggingHorizontally == true else { return }
+                            let base: CGFloat = isOpen ? -revealWidth : 0
+                            let proposed = base + dx
+                            if proposed < 0 {
+                                offsetX = max(-revealWidth - 14, proposed)
+                            } else {
+                                offsetX = min(0, proposed * 0.25)
+                            }
+                        }
+                        .onEnded { value in
+                            defer { isDraggingHorizontally = nil }
+                            guard isDraggingHorizontally == true else { return }
+                            let base: CGFloat = isOpen ? -revealWidth : 0
+                            let projected = base + value.predictedEndTranslation.width * 0.45
+                            let shouldOpen = projected < -(revealWidth * 0.48)
+                            if shouldOpen != isOpen {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                isOpen = shouldOpen
+                                offsetX = shouldOpen ? -revealWidth : 0
+                            }
+                        }
+                )
+        }
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }

@@ -256,6 +256,8 @@ struct QuickLogSheet: View {
                 .padding(.bottom, 24)
             }
             .background(KuraAmbientBackdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil
                              ? (store.isThai ? "บันทึกรายการ" : "Quick Log")
                              : (store.isThai ? "แก้ไขรายการ" : "Edit Transaction"))

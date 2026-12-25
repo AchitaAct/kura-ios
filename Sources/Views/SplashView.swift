@@ -122,12 +122,12 @@ final class KuraVaultPhysicsEngine: ObservableObject {
             shideVels[i] += acc * dt
             shideAngles[i] += shideVels[i] * dt
 
-            let idleLift: Double = 3.5 + sin(now * (2.7 + idx * 0.5) + idx) * 3.0
-            let draftLift: Double = draftStrength * (38.0 + sin(now * (22.0 + idx * 3.3)) * 20.0)
+            let idleLift: Double = 2.0 + sin(now * (2.7 + idx * 0.5) + idx) * 2.0
+            let draftLift: Double = draftStrength * (20.0 + sin(now * (19.0 + idx * 2.8)) * 10.0)
             let pitchTarget: Double = idleLift + draftLift
-            let pitchAcc: Double = (pitchTarget - shideOutwardPitch[i]) * 40.0 - shideOutwardVels[i] * 2.7
+            let pitchAcc: Double = (pitchTarget - shideOutwardPitch[i]) * 38.0 - shideOutwardVels[i] * 3.2
             shideOutwardVels[i] += pitchAcc * dt
-            shideOutwardPitch[i] = max(-24.0, min(78.0, shideOutwardPitch[i] + shideOutwardVels[i] * dt))
+            shideOutwardPitch[i] = max(-14.0, min(42.0, shideOutwardPitch[i] + shideOutwardVels[i] * dt))
         }
     }
 }
@@ -283,39 +283,39 @@ private struct WashiPieceTransform {
         let t: Double = hasDetached ? min(1.0, localElapsed / 1.02) : 0.0
         let easeOutT: Double = 1.0 - pow(1.0 - t, 2.0)
 
-        // TRAVELING FLEXIBLE PAPER WAVE HARMONICS (completely still when idle; waves ONLY when holding or opening!)
-        let activeDraft: Double = isOpening ? max(draft, 1.95) : (draft < 0.015 ? 0.0 : draft)
-        let waveDrive: Double = activeDraft * spec.flapStrength
+        // TRAVELING FLEXIBLE PAPER WAVE HARMONICS (completely still when idle; smooth S-wave flutter ONLY when holding or opening!)
+        let activeDraft: Double = isOpening ? max(draft, 1.55) : (draft < 0.015 ? 0.0 : draft)
+        let clampedDrive: Double = min(1.35, activeDraft * (0.72 + (spec.flapStrength - 0.90) * 0.45))
 
-        let w0A: Double = sin(time * 24.0 + spec.windPhase)
-        let w0B: Double = sin(time * 38.5 + spec.windPhase * 1.6)
+        let w0A: Double = sin(time * 20.0 + spec.windPhase)
+        let w0B: Double = sin(time * 31.5 + spec.windPhase * 1.5)
 
-        // Middle segment lags behind base by 0.82 rad — creates visible S-curve ripple!
-        let w1A: Double = sin(time * 24.0 + spec.windPhase - 0.82)
-        let w1B: Double = sin(time * 38.5 + spec.windPhase * 1.6 - 1.15)
+        // Middle segment lags behind base by 0.95 rad — smooth S-curve ripple without popping toward camera
+        let w1A: Double = sin(time * 20.0 + spec.windPhase - 0.95)
+        let w1B: Double = sin(time * 31.5 + spec.windPhase * 1.5 - 1.20)
 
-        // Free tip lags by 1.68 rad + adds rapid high-frequency paper crackle snap!
-        let w2A: Double = sin(time * 24.0 + spec.windPhase - 1.68)
-        let w2B: Double = sin(time * 43.0 + spec.windPhase * 2.1 - 1.95)
-        let gust: Double = cos(time * 14.5 + spec.windPhase * 0.8)
+        // Free tip lags by 1.90 rad — graceful trailing paper flutter
+        let w2A: Double = sin(time * 20.0 + spec.windPhase - 1.90)
+        let w2B: Double = sin(time * 35.0 + spec.windPhase * 1.9 - 2.05)
+        let gust: Double = cos(time * 12.0 + spec.windPhase * 0.8)
 
-        // Base stays dead still when idle, lifts slightly when holding, then tumbles when detached
-        let baseLiftMag: Double = activeDraft * (14.0 + w0A * 9.0 + gust * 4.0) * spec.flapStrength
-        let peekBaseY: Double = dir * max(-8.0, min(34.0, baseLiftMag))
-        let peekBaseX: Double = activeDraft * (w0B * 6.5) * spec.flapStrength
-        let peekBaseZ: Double = activeDraft * (w0A * 3.5) * spec.flapStrength
+        // Base stays dead still when idle, lifts gently when holding (never flips toward camera)
+        let baseLiftMag: Double = clampedDrive * (7.5 + w0A * 4.5 + gust * 2.0)
+        let peekBaseY: Double = dir * max(-4.0, min(16.0, baseLiftMag))
+        let peekBaseX: Double = max(-4.0, min(4.0, clampedDrive * (w0B * 2.8)))
+        let peekBaseZ: Double = max(-3.0, min(3.0, clampedDrive * (w0A * 2.2)))
 
-        // Mid-section stays flat when idle, bends sharply outward & ripples in traveling wave when holding
-        let midMag: Double = waveDrive * (18.0 + w1A * 22.0 + w1B * 10.5)
-        let midBendY: Double = dir * max(-36.0, min(52.0, midMag))
-        let midBendX: Double = waveDrive * (w1B * 14.0 + gust * 6.5)
-        let midBendZ: Double = waveDrive * (w1A * 6.8)
+        // Mid-section creates gentle outward ripple; strictly clamped so cumulative angle stays graceful
+        let midMag: Double = clampedDrive * (9.0 + w1A * 10.5 + w1B * 4.5)
+        let midBendY: Double = dir * max(-14.0, min(22.0, midMag))
+        let midBendX: Double = max(-7.0, min(7.0, clampedDrive * (w1B * 4.8 + gust * 2.0)))
+        let midBendZ: Double = max(-5.0, min(5.0, clampedDrive * (w1A * 3.8)))
 
-        // Free tip stays flat when idle, whips hardest with dramatic reverse-snap S-wave when holding!
-        let tipMag: Double = waveDrive * (12.0 + w2A * 34.0 + w2B * 18.0)
-        let tipBendY: Double = dir * max(-54.0, min(64.0, tipMag))
-        let tipBendX: Double = waveDrive * (w2B * 22.0 - w1A * 8.0)
-        let tipBendZ: Double = waveDrive * (w2A * 10.5 + w2B * 4.5)
+        // Free tip trails in a smooth S-wave flutter without ever snapping/folding into the viewer's face
+        let tipMag: Double = clampedDrive * (5.5 + w2A * 14.5 + w2B * 6.5)
+        let tipBendY: Double = dir * max(-18.0, min(24.0, tipMag))
+        let tipBendX: Double = max(-10.0, min(10.0, clampedDrive * (w2B * 6.5 - w1A * 2.5)))
+        let tipBendZ: Double = max(-8.0, min(8.0, clampedDrive * (w2A * 5.8 + w2B * 2.2)))
 
         // Track slightly with the wider-peeking door edges while still attached
         let doorShiftX: Double = hasDetached ? 0.0 : (dir * peekProgress * 7.5)
@@ -527,10 +527,10 @@ private struct WashiTalismanPieceView: View {
         let segW: CGFloat = spec.width / 3.0
         let overlap: CGFloat = 0.6
 
-        // Segment 2 (Free whipping tip)
+        // Segment 2 (Free fluttering tip — low perspective avoids fisheye pop-out)
         let tipSeg = sliceView(segmentIndex: 2, segW: segW, shade: tf.tipShade)
-            .rotation3DEffect(.degrees(tf.tipBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.45)
-            .rotation3DEffect(.degrees(tf.tipBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotation3DEffect(.degrees(tf.tipBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.16)
+            .rotation3DEffect(.degrees(tf.tipBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.16)
             .rotationEffect(.degrees(tf.tipBendZ), anchor: hingeAnchor)
 
         // Segment 1 (Mid flex bend + chained tip)
@@ -538,8 +538,8 @@ private struct WashiTalismanPieceView: View {
             .overlay {
                 tipSeg.offset(x: chainDir * (segW - overlap))
             }
-            .rotation3DEffect(.degrees(tf.midBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.45)
-            .rotation3DEffect(.degrees(tf.midBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotation3DEffect(.degrees(tf.midBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.18)
+            .rotation3DEffect(.degrees(tf.midBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.18)
             .rotationEffect(.degrees(tf.midBendZ), anchor: hingeAnchor)
 
         // Segment 0 (Glued base + chained mid & tip, anchored so full sheet centers at tf.posX)
@@ -556,8 +556,8 @@ private struct WashiTalismanPieceView: View {
                 y: 1.8 + CGFloat(abs(tf.tipBendY)) * 0.03
             )
             .scaleEffect(tf.scale, anchor: hingeAnchor)
-            .rotation3DEffect(.degrees(tf.baseRotY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.42)
-            .rotation3DEffect(.degrees(tf.baseRotX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.42)
+            .rotation3DEffect(.degrees(tf.baseRotY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.24)
+            .rotation3DEffect(.degrees(tf.baseRotX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.24)
             .rotationEffect(.degrees(tf.baseRotZ), anchor: hingeAnchor)
             .blur(radius: tf.nearCameraBlur)
             .position(x: tf.posX + baseShiftX, y: tf.posY)

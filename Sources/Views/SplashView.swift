@@ -598,73 +598,85 @@ private struct ScreenSlapState {
     let cornerCurl: Double
 
     static func compute(elapsed: Double, screenW: CGFloat, screenH: CGFloat) -> ScreenSlapState {
-        // Phase 0: Before launch (0.00 - 0.08s)
-        if elapsed < 0.08 || elapsed > 1.48 {
+        // Phase 0: Before launch (0.00 - 0.08s) or after fully drifted away
+        if elapsed < 0.08 || elapsed > 2.04 {
             return ScreenSlapState(
-                visible: false, posX: screenW * 0.5, posY: screenH * 0.45,
-                scale: 0.2, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0
+                visible: false, posX: screenW * 0.42, posY: screenH * 0.40,
+                scale: 0.16, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0
             )
         }
 
-        let slapTargetX: CGFloat = screenW * 0.50
-        let slapTargetY: CGFloat = screenH * 0.50
+        // Asymmetrical, slightly crooked landing spot on the glass
+        let slapTargetX: CGFloat = screenW * 0.55
+        let slapTargetY: CGFloat = screenH * 0.47
+        let landingAngle: Double = -11.5
 
-        // Phase 1: Rocket from door seam onto glass FULL-SCREEN (0.08s -> 0.38s)
-        if elapsed < 0.38 {
-            let p: Double = (elapsed - 0.08) / 0.30
-            let easeIn: Double = pow(p, 1.65)
-            let startX: CGFloat = screenW * 0.48
-            let startY: CGFloat = screenH * 0.40
-            let posX: CGFloat = startX + (slapTargetX - startX) * CGFloat(easeIn)
-            let posY: CGFloat = startY + (slapTargetY - startY) * CGFloat(easeIn) - CGFloat(sin(p * Double.pi) * 20.0)
-            let scale: CGFloat = 0.14 + CGFloat(easeIn) * 0.90 // slaps full-screen at 1.04!
-            let rotY: Double = (1.0 - easeIn) * -58.0
-            let rotX: Double = (1.0 - easeIn) * 28.0
-            let rotZ: Double = 10.0 + easeIn * (-12.5) // lands nearly upright at -2.5 deg covering entire screen!
-            let opacity: Double = min(1.0, p * 4.2)
-            let blur: CGFloat = CGFloat(max(0.0, (1.0 - p) * 2.4))
+        // Phase 1: Gently floats & drifts on the wind onto the glass off-center & crooked (0.08s -> 0.68s)
+        if elapsed < 0.68 {
+            let p: Double = (elapsed - 0.08) / 0.60
+            // Smooth wind-cushion curve: builds steadily then settles softly onto the glass
+            let smoothP: Double = p * p * (3.0 - 2.0 * p)
+            let approachEase: Double = 1.0 - pow(1.0 - p, 2.05)
+
+            let startX: CGFloat = screenW * 0.36
+            let startY: CGFloat = screenH * 0.35
+            let windSwayX: CGFloat = CGFloat(sin(p * Double.pi * 1.35) * -28.0 * (1.0 - p))
+            let windArcY: CGFloat = CGFloat(-sin(p * Double.pi) * 30.0)
+
+            let posX: CGFloat = startX + (slapTargetX - startX) * CGFloat(smoothP) + windSwayX
+            let posY: CGFloat = startY + (slapTargetY - startY) * CGFloat(smoothP) + windArcY
+            let scale: CGFloat = 0.16 + CGFloat(approachEase) * 0.85
+
+            // Paper flutters gently in 3D as it floats closer, flattening out as it touches the glass
+            let settle: Double = 1.0 - smoothP
+            let rotY: Double = settle * (-36.0 + sin(p * Double.pi * 2.0) * 14.0)
+            let rotX: Double = settle * (22.0 + cos(p * Double.pi * 1.5) * 10.0)
+            let rotZ: Double = 13.0 + smoothP * (landingAngle - 13.0) + sin(p * Double.pi) * 6.5
+            let opacity: Double = min(1.0, p * 3.0)
+            let blur: CGFloat = CGFloat(max(0.0, settle * 2.2))
 
             return ScreenSlapState(
                 visible: true, posX: posX, posY: posY, scale: scale,
                 rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: blur,
-                cornerCurl: (1.0 - p) * 16.0
+                cornerCurl: settle * 18.0
             )
         }
 
-        // Phase 2: Stuck FULL-SCREEN flat on the iPhone glass with crisp slap recoil (0.38s -> 0.74s)
-        if elapsed < 0.74 {
-            let stickT: Double = (elapsed - 0.38) / 0.36
-            let recoil: Double = exp(-stickT * 11.0) * cos(stickT * 26.0) * 0.038
-            let scale: CGFloat = 1.0 + CGFloat(recoil)
-            let microWiggle: Double = sin(elapsed * 30.0) * 0.35
-            let posY: CGFloat = slapTargetY + CGFloat(stickT * 6.0)
-            let rotZ: Double = -2.5 + microWiggle
-            let cornerCurl: Double = 1.5 + sin(elapsed * 26.0) * 2.5
+        // Phase 2: Clings crookedly to the glass & slowly begins to slip downward (0.68s -> 1.04s)
+        if elapsed < 1.04 {
+            let stickT: Double = (elapsed - 0.68) / 0.36
+            let softSettle: Double = exp(-stickT * 9.0) * cos(stickT * 18.0) * 0.018
+            let scale: CGFloat = 1.01 + CGFloat(softSettle)
+            let creepCurve: Double = stickT * stickT
+            let posX: CGFloat = slapTargetX - CGFloat(creepCurve * 7.0)
+            let posY: CGFloat = slapTargetY + CGFloat(creepCurve * 16.0)
+            let rotZ: Double = landingAngle - creepCurve * 1.8 + sin(elapsed * 16.0) * 0.25
+            let cornerCurl: Double = 1.5 + creepCurve * 4.5
 
             return ScreenSlapState(
-                visible: true, posX: slapTargetX, posY: posY, scale: scale,
-                rotX: 0.0, rotY: 0.0, rotZ: rotZ, opacity: 1.0, blur: 0.0,
+                visible: true, posX: posX, posY: posY, scale: scale,
+                rotX: creepCurve * 2.0, rotY: 0.0, rotZ: rotZ, opacity: 1.0, blur: 0.0,
                 cornerCurl: cornerCurl
             )
         }
 
-        // Phase 3: Peels from top & slides completely downward off the screen (0.74s -> 1.48s)
-        let slideT: Double = min(1.0, (elapsed - 0.74) / 0.74)
-        let gravityCurve: Double = pow(slideT, 2.15)
-        let driftX: CGFloat = CGFloat(sin(slideT * 2.6) * 10.0 - gravityCurve * 16.0)
-        let dropY: CGFloat = CGFloat(gravityCurve) * (screenH * 1.18)
-        let posX: CGFloat = slapTargetX + driftX
-        let posY: CGFloat = slapTargetY + 6.0 + dropY
-        let scale: CGFloat = 1.0 - CGFloat(gravityCurve) * 0.05
-        let rotX: Double = gravityCurve * 18.0
-        let rotY: Double = sin(slideT * 3.8) * 5.0
-        let rotZ: Double = -2.5 - gravityCurve * 9.0
-        let opacity: Double = slideT < 0.68 ? 1.0 : max(0.0, 1.0 - (slideT - 0.68) / 0.32)
+        // Phase 3: Gradually peels & slides diagonally off the bottom of the screen (1.04s -> 2.04s)
+        let slideT: Double = min(1.0, (elapsed - 1.04) / 1.00)
+        let slipCurve: Double = pow(slideT, 1.72)
+        let driftX: CGFloat = CGFloat(sin(slideT * 2.4) * 14.0 - slipCurve * 46.0)
+        let dropY: CGFloat = CGFloat(slipCurve) * (screenH * 1.26)
+        let posX: CGFloat = slapTargetX - 7.0 + driftX
+        let posY: CGFloat = slapTargetY + 16.0 + dropY
+        let scale: CGFloat = 1.01 - CGFloat(slipCurve) * 0.06
+        let rotX: Double = 2.0 + slipCurve * 16.0
+        let rotY: Double = sin(slideT * 3.2) * 6.5
+        let rotZ: Double = (landingAngle - 1.8) - slipCurve * 11.5
+        let opacity: Double = slideT < 0.72 ? 1.0 : max(0.0, 1.0 - (slideT - 0.72) / 0.28)
 
         return ScreenSlapState(
             visible: opacity > 0.01, posX: posX, posY: posY, scale: scale,
-            rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: CGFloat(gravityCurve * 1.4),
-            cornerCurl: 6.0 + gravityCurve * 24.0
+            rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: CGFloat(slipCurve * 1.2),
+            cornerCurl: 6.0 + slipCurve * 24.0
         )
     }
 }
@@ -676,7 +688,7 @@ private struct ScreenSlapTalismanView: View {
     let screenH: CGFloat
 
     var body: some View {
-        let w: CGFloat = screenW * 1.08
+        let w: CGFloat = screenW * 1.12
         let h: CGFloat = screenH * 1.08
 
         ZStack {
@@ -1223,24 +1235,24 @@ struct SplashView: View {
             }
         }
 
-        // Crisp haptic slap right as the hero talisman hits the iPhone glass (0.38s)!
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
-            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.92)
+        // Soft tactile paper-land haptic right as the floating talisman settles onto the glass (0.68s)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.68) {
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.85)
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.86) {
-            withAnimation(.easeIn(duration: 0.42)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.92) {
+            withAnimation(.easeIn(duration: 0.52)) {
                 exitDarkVeilOpacity = 0.94
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.38) {
-            withAnimation(.easeOut(duration: 0.28)) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.84) {
+            withAnimation(.easeOut(duration: 0.30)) {
                 sceneOpacity = 0.0
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.66) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.14) {
             physics.stop()
             onFinished()
         }

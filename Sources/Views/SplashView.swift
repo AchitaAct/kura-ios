@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import CoreMotion
 
-/// Real-time pendulum + CoreMotion tilt + fast wind-whip physics engine for the Dark Sealed-Deity Kura Vault Corridor.
+/// Real-time pendulum + CoreMotion tilt + high-energy paper-whip physics engine for the Kura Vault Corridor.
 final class KuraVaultPhysicsEngine: ObservableObject {
     private let motionManager = CMMotionManager()
     private var lastTimestamp: TimeInterval = 0
@@ -25,7 +25,7 @@ final class KuraVaultPhysicsEngine: ObservableObject {
     @Published var shideOutwardPitch: [Double] = [0, 0, 0, 0]
     private var shideOutwardVels: [Double] = [0, 0, 0, 0]
 
-    // Smoothed outward draft strength (0 idle, ~1.25 peeking, ~2.1 unseal gust)
+    // Smoothed outward draft strength (0 idle, ~1.45 peeking, ~2.35 unseal gust)
     @Published var draftStrength: Double = 0
     private var targetDraft: Double = 0
 
@@ -50,31 +50,31 @@ final class KuraVaultPhysicsEngine: ObservableObject {
     }
 
     func setPeeking(_ active: Bool) {
-        targetDraft = active ? 1.25 : 0.0
+        targetDraft = active ? 1.45 : 0.0
         if active {
-            lanternVel += 34.0
-            bellVel -= 42.0
+            lanternVel += 42.0
+            bellVel -= 52.0
             for i in 0..<4 {
-                shideVels[i] += (i % 2 == 0 ? 75.0 : -82.0)
-                shideOutwardVels[i] += 185.0 + Double(i) * 22.0
+                shideVels[i] += (i % 2 == 0 ? 92.0 : -98.0)
+                shideOutwardVels[i] += 220.0 + Double(i) * 26.0
             }
         }
     }
 
     func triggerCloseRecoil() {
         targetDraft = 0.0
-        lanternVel -= 48.0
-        bellVel += 68.0
-        shideVels = [-95.0, 110.0, -102.0, 88.0]
-        shideOutwardVels = [-120.0, -138.0, -128.0, -110.0]
+        lanternVel -= 56.0
+        bellVel += 78.0
+        shideVels = [-110.0, 126.0, -118.0, 102.0]
+        shideOutwardVels = [-135.0, -155.0, -142.0, -125.0]
     }
 
     func triggerShockwave() {
-        targetDraft = 2.1
-        lanternVel += 155.0
-        bellVel -= 185.0
-        shideVels = [290.0, -320.0, 310.0, -275.0]
-        shideOutwardVels = [360.0, 410.0, 390.0, 340.0]
+        targetDraft = 2.35
+        lanternVel += 175.0
+        bellVel -= 205.0
+        shideVels = [320.0, -350.0, 340.0, -305.0]
+        shideOutwardVels = [400.0, 445.0, 425.0, 375.0]
     }
 
     func step(date: Date) {
@@ -88,7 +88,7 @@ final class KuraVaultPhysicsEngine: ObservableObject {
 
         tiltX += (rawTiltX - tiltX) * 0.14
         tiltY += (rawTiltY - tiltY) * 0.14
-        draftStrength += (targetDraft - draftStrength) * min(1.0, dt * 8.5)
+        draftStrength += (targetDraft - draftStrength) * min(1.0, dt * 9.0)
 
         let draftFlicker: Double = draftStrength * sin(now * 17.3) * 0.055
         flameFlicker = 0.95 + sin(now * 3.1) * 0.035 + sin(now * 7.3 + 1.1) * 0.02 + draftFlicker
@@ -97,42 +97,42 @@ final class KuraVaultPhysicsEngine: ObservableObject {
         let targetTiltDeg: Double = Double(-tiltX) * 26.0
 
         // 1. Heavy Red Chōchin Lantern
-        let lanternDraft: Double = draftStrength * (sin(now * 5.8) * 4.5 + 3.2)
+        let lanternDraft: Double = draftStrength * (sin(now * 5.8) * 5.0 + 3.6)
         let lanternTarget: Double = targetTiltDeg * 0.95 + breeze * 0.9 + lanternDraft
         let lanternAcc: Double = (lanternTarget - lanternAngle) * 16.0 - lanternVel * 2.3
         lanternVel += lanternAcc * dt
         lanternAngle += lanternVel * dt
 
         // 2. Antique Brass Suzu Shrine Bell
-        let bellDraft: Double = draftStrength * (sin(now * 7.2 + 0.5) * 5.5)
+        let bellDraft: Double = draftStrength * (sin(now * 7.2 + 0.5) * 6.0)
         let bellTarget: Double = targetTiltDeg * 0.85 + breeze * 0.65 + bellDraft
         let bellAcc: Double = (bellTarget - bellAngle) * 24.0 - bellVel * 2.8
         bellVel += bellAcc * dt
         bellAngle += bellVel * dt
 
-        // 3. Four Independent Origami-Folded White Paper Shide Zigzags (Faster & Stronger Whip!)
-        let stiffness: [Double] = [42.0, 50.0, 46.0, 38.0]
-        let dampings: [Double] = [2.4, 2.1, 2.3, 2.5]
+        // 3. Four Independent Origami-Folded White Paper Shide Zigzags
+        let stiffness: [Double] = [44.0, 52.0, 48.0, 40.0]
+        let dampings: [Double] = [2.3, 2.0, 2.2, 2.4]
         for i in 0..<4 {
             let idx: Double = Double(i)
-            let phaseBreeze: Double = sin(now * (2.2 + idx * 0.45) + idx * 1.3) * 4.2
-                + draftStrength * sin(now * (16.0 + idx * 2.7) + idx) * 13.5
+            let phaseBreeze: Double = sin(now * (2.2 + idx * 0.45) + idx * 1.3) * 4.5
+                + draftStrength * sin(now * (17.5 + idx * 2.9) + idx) * 15.0
             let target: Double = targetTiltDeg * 1.15 + phaseBreeze
             let acc: Double = (target - shideAngles[i]) * stiffness[i] - shideVels[i] * dampings[i]
             shideVels[i] += acc * dt
             shideAngles[i] += shideVels[i] * dt
 
             let idleLift: Double = 3.5 + sin(now * (2.7 + idx * 0.5) + idx) * 3.0
-            let draftLift: Double = draftStrength * (36.0 + sin(now * (20.5 + idx * 3.1)) * 18.0)
+            let draftLift: Double = draftStrength * (38.0 + sin(now * (22.0 + idx * 3.3)) * 20.0)
             let pitchTarget: Double = idleLift + draftLift
-            let pitchAcc: Double = (pitchTarget - shideOutwardPitch[i]) * 38.0 - shideOutwardVels[i] * 2.8
+            let pitchAcc: Double = (pitchTarget - shideOutwardPitch[i]) * 40.0 - shideOutwardVels[i] * 2.7
             shideOutwardVels[i] += pitchAcc * dt
-            shideOutwardPitch[i] = max(-22.0, min(74.0, shideOutwardPitch[i] + shideOutwardVels[i] * dt))
+            shideOutwardPitch[i] = max(-24.0, min(78.0, shideOutwardPitch[i] + shideOutwardVels[i] * dt))
         }
     }
 }
 
-/// Configuration for a single slender, realistic weathered Washi sealing talisman strip on the Kura vault door.
+/// Configuration for a single slender, flexible weathered Washi sealing talisman strip on the Kura vault door.
 private struct WashiTalismanPieceSpec: Identifiable {
     let id: Int
     let isLeftDoorSide: Bool
@@ -144,8 +144,8 @@ private struct WashiTalismanPieceSpec: Identifiable {
     let baseAngle: Double
     let kanji: String
     let windPhase: Double
-    let flapStrength: Double   // uneven looseness while peeking (0.75...1.45)
-    let releaseDelay: Double   // uneven detachment timing on open (0.00...0.34s!)
+    let flapStrength: Double   // uneven looseness while peeking (0.85...1.50)
+    let releaseDelay: Double   // uneven detachment timing on open (0.00...0.35s)
     let flySpeedX: Double
     let flyLiftY: Double
     let flyDropY: Double
@@ -154,89 +154,88 @@ private struct WashiTalismanPieceSpec: Identifiable {
     let spinRateZ: Double
     let scaleBoost: CGFloat
 
-    /// Built imperatively with explicit statements so Swift's type-checker compiles instantaneously.
     static func makeDefaultPieces() -> [WashiTalismanPieceSpec] {
         var list: [WashiTalismanPieceSpec] = []
         list.reserveCapacity(10)
 
-        // Seal 1 (Upper seam-crossing, asymmetric 55/45 split: `蔵` | `封`) — rips immediately!
+        // Seal 1 (Upper seam-crossing: `蔵` | `封`)
         list.append(WashiTalismanPieceSpec(
             id: 0, isLeftDoorSide: true, isTornHalf: true,
             yRatio: 0.21, baseOffsetX: -16.5, width: 33.0, height: 14.5, baseAngle: -7.0,
-            kanji: "蔵", windPhase: 0.3, flapStrength: 1.25, releaseDelay: 0.00,
+            kanji: "蔵", windPhase: 0.3, flapStrength: 1.30, releaseDelay: 0.00,
             flySpeedX: 205.0, flyLiftY: 92.0, flyDropY: 78.0,
             spinRateY: 230.0, spinRateX: 110.0, spinRateZ: -86.0, scaleBoost: 0.95
         ))
         list.append(WashiTalismanPieceSpec(
             id: 1, isLeftDoorSide: false, isTornHalf: true,
             yRatio: 0.21, baseOffsetX: 14.5, width: 29.0, height: 14.5, baseAngle: -7.0,
-            kanji: "封", windPhase: 1.4, flapStrength: 1.35, releaseDelay: 0.04,
+            kanji: "封", windPhase: 1.4, flapStrength: 1.40, releaseDelay: 0.04,
             flySpeedX: 225.0, flyLiftY: 108.0, flyDropY: 62.0,
             spinRateY: -250.0, spinRateX: -98.0, spinRateZ: 94.0, scaleBoost: 1.05
         ))
 
-        // Seal 2 (Upper-mid seam-crossing: `封` | `印`) — left rips early, right clings slightly longer!
+        // Seal 2 (Upper-mid seam-crossing: `封` | `印`)
         list.append(WashiTalismanPieceSpec(
             id: 2, isLeftDoorSide: true, isTornHalf: true,
             yRatio: 0.31, baseOffsetX: -14.0, width: 28.0, height: 13.5, baseAngle: 9.5,
-            kanji: "封", windPhase: 2.1, flapStrength: 0.90, releaseDelay: 0.06,
+            kanji: "封", windPhase: 2.1, flapStrength: 0.95, releaseDelay: 0.06,
             flySpeedX: 182.0, flyLiftY: 68.0, flyDropY: 96.0,
             spinRateY: 200.0, spinRateX: -115.0, spinRateZ: -72.0, scaleBoost: 0.84
         ))
         list.append(WashiTalismanPieceSpec(
             id: 3, isLeftDoorSide: false, isTornHalf: true,
             yRatio: 0.31, baseOffsetX: 15.5, width: 31.0, height: 13.5, baseAngle: 9.5,
-            kanji: "印", windPhase: 3.0, flapStrength: 1.10, releaseDelay: 0.19,
+            kanji: "印", windPhase: 3.0, flapStrength: 1.15, releaseDelay: 0.19,
             flySpeedX: 196.0, flyLiftY: 74.0, flyDropY: 88.0,
             spinRateY: -215.0, spinRateX: 104.0, spinRateZ: 78.0, scaleBoost: 0.90
         ))
 
-        // Seal 3 (Left door overhanging loose seal: `神守`) — very loose, whips hard & peels off fast!
+        // Seal 3 (Left overhanging loose seal: `神守`)
         list.append(WashiTalismanPieceSpec(
             id: 4, isLeftDoorSide: true, isTornHalf: false,
             yRatio: 0.41, baseOffsetX: -22.0, width: 40.0, height: 13.0, baseAngle: 12.5,
-            kanji: "神守", windPhase: 3.9, flapStrength: 1.45, releaseDelay: 0.02,
+            kanji: "神守", windPhase: 3.9, flapStrength: 1.50, releaseDelay: 0.02,
             flySpeedX: 235.0, flyLiftY: 58.0, flyDropY: 112.0,
             spinRateY: 265.0, spinRateX: 95.0, spinRateZ: -98.0, scaleBoost: 1.02
         ))
 
-        // Seal 4 (Right door overhanging stubborn seal: `開運`) — clings noticeably longer before flying off!
+        // Seal 4 (Right overhanging stubborn seal: `開運`)
         list.append(WashiTalismanPieceSpec(
             id: 5, isLeftDoorSide: false, isTornHalf: false,
             yRatio: 0.62, baseOffsetX: 22.0, width: 40.0, height: 13.0, baseAngle: -11.5,
-            kanji: "開運", windPhase: 4.8, flapStrength: 1.30, releaseDelay: 0.27,
+            kanji: "開運", windPhase: 4.8, flapStrength: 1.35, releaseDelay: 0.27,
             flySpeedX: 218.0, flyLiftY: 72.0, flyDropY: 102.0,
             spinRateY: -240.0, spinRateX: -92.0, spinRateZ: 92.0, scaleBoost: 0.98
         ))
 
-        // Seal 5 (Lower seam-crossing below handles: `鎮` | `護`) — uneven rip delay (0.12s vs 0.31s!)
+        // Seal 5 (Lower seam-crossing: `鎮` | `護`)
         list.append(WashiTalismanPieceSpec(
             id: 6, isLeftDoorSide: true, isTornHalf: true,
             yRatio: 0.71, baseOffsetX: -15.5, width: 31.0, height: 14.0, baseAngle: -5.5,
-            kanji: "鎮", windPhase: 5.5, flapStrength: 1.15, releaseDelay: 0.12,
+            kanji: "鎮", windPhase: 5.5, flapStrength: 1.20, releaseDelay: 0.12,
             flySpeedX: 188.0, flyLiftY: 52.0, flyDropY: 118.0,
             spinRateY: 210.0, spinRateX: 112.0, spinRateZ: -66.0, scaleBoost: 0.86
         ))
         list.append(WashiTalismanPieceSpec(
             id: 7, isLeftDoorSide: false, isTornHalf: true,
             yRatio: 0.71, baseOffsetX: 14.0, width: 28.0, height: 14.0, baseAngle: -5.5,
-            kanji: "護", windPhase: 6.3, flapStrength: 0.85, releaseDelay: 0.31,
+            kanji: "護", windPhase: 6.3, flapStrength: 0.90, releaseDelay: 0.31,
             flySpeedX: 175.0, flyLiftY: 48.0, flyDropY: 110.0,
             spinRateY: -195.0, spinRateX: -102.0, spinRateZ: 68.0, scaleBoost: 0.82
         ))
 
-        // Seal 6 (Bottom-most small weathered strip crossing seam: `禁` | `開`) — clings late (0.22s & 0.35s)
+        // Seal 6 (Bottom-most small weathered strip: `禁` | `開`)
         list.append(WashiTalismanPieceSpec(
             id: 8, isLeftDoorSide: true, isTornHalf: true,
             yRatio: 0.81, baseOffsetX: -13.5, width: 27.0, height: 12.5, baseAngle: 4.0,
-            kanji: "禁", windPhase: 0.9, flapStrength: 1.05, releaseDelay: 0.22,
+            kanji: "禁", windPhase: 0.9, flapStrength: 1.10, releaseDelay: 0.22,
             flySpeedX: 165.0, flyLiftY: 40.0, flyDropY: 124.0,
             spinRateY: 185.0, spinRateX: 88.0, spinRateZ: -58.0, scaleBoost: 0.78
         ))
         list.append(WashiTalismanPieceSpec(
             id: 9, isLeftDoorSide: false, isTornHalf: true,
             yRatio: 0.81, baseOffsetX: 14.5, width: 29.0, height: 12.5, baseAngle: 4.0,
-            kanji: "開", windPhase: 2.5, flapStrength: 1.20, releaseDelay: 0.35,
+            kanji: "開", windPhase: 2.5, flapStrength: 1.25, releaseDelay: 0.35,
             flySpeedX: 192.0, flyLiftY: 46.0, flyDropY: 116.0,
             spinRateY: -205.0, spinRateX: -94.0, spinRateZ: 72.0, scaleBoost: 0.84
         ))
@@ -245,18 +244,27 @@ private struct WashiTalismanPieceSpec: Identifiable {
     }
 }
 
-/// Precomputed transform for a single Washi talisman piece (pure math outside ViewBuilder for instant Swift compile).
+/// Precomputed 3-segment articulated traveling-wave transform for a flexible Washi paper strip.
+/// Computes base, mid-fold, and free-tip angles with phase lag so paper bends & snaps like real thin Washi!
 private struct WashiPieceTransform {
     let posX: CGFloat
     let posY: CGFloat
-    let rotX: Double
-    let rotY: Double
-    let rotZ: Double
+    let baseRotY: Double
+    let baseRotX: Double
+    let baseRotZ: Double
+    let midBendY: Double
+    let midBendX: Double
+    let midBendZ: Double
+    let tipBendY: Double
+    let tipBendX: Double
+    let tipBendZ: Double
     let scale: CGFloat
     let opacity: Double
     let tearReveal: CGFloat
-    let lightShade: Double // dynamic shading across the sheet as it whips in 3D
-    let nearCameraBlur: CGFloat // subtle depth-of-field blur as paper whooshes past lens
+    let baseShade: Double
+    let midShade: Double
+    let tipShade: Double
+    let nearCameraBlur: CGFloat
 
     static func compute(
         spec: WashiTalismanPieceSpec,
@@ -272,54 +280,76 @@ private struct WashiPieceTransform {
         let dir: Double = spec.isLeftDoorSide ? -1.0 : 1.0
         let hasDetached: Bool = isOpening && (elapsedSinceUnseal >= spec.releaseDelay)
         let localElapsed: Double = max(0.0, elapsedSinceUnseal - spec.releaseDelay)
-        let t: Double = hasDetached ? min(1.0, localElapsed / 0.98) : 0.0
+        let t: Double = hasDetached ? min(1.0, localElapsed / 1.02) : 0.0
         let easeOutT: Double = 1.0 - pow(1.0 - t, 2.0)
 
-        // FAST, HIGH-ENERGY WIND WHIP HARMONICS (everything on the sheet whips together!)
-        let whipFastA: Double = sin(time * 22.5 + spec.windPhase)
-        let whipFastB: Double = sin(time * 35.0 + spec.windPhase * 1.7)
-        let whipGust: Double = cos(time * 13.8 + spec.windPhase * 0.9)
-        let idleBreath: Double = sin(time * 2.5 + spec.windPhase) * 2.0
+        // TRAVELING FLEXIBLE PAPER WAVE HARMONICS (phase-delayed from base -> mid -> free tip!)
+        let activeDraft: Double = isOpening ? max(draft, 1.95) : draft
+        let waveDrive: Double = max(0.14, activeDraft) * spec.flapStrength
 
-        // When peeking (or during the brief pre-detach cling moment on open), whip fast & hard from the glued edge!
-        let activeDraft: Double = isOpening ? max(draft, 1.75) : draft
-        let whipAmplitude: Double = (36.0 + whipFastA * 19.0 + whipFastB * 9.5 + whipGust * 7.5) * spec.flapStrength
-        let peekFlapMag: Double = idleBreath + activeDraft * whipAmplitude
-        let peekFlapY: Double = dir * max(-10.0, min(78.0, peekFlapMag))
-        let peekWhipX: Double = activeDraft * (whipFastB * 14.5 + whipGust * 6.5) * spec.flapStrength
-        let peekWhipZ: Double = activeDraft * (whipFastA * 6.2) * spec.flapStrength
+        let w0A: Double = sin(time * 24.0 + spec.windPhase)
+        let w0B: Double = sin(time * 38.5 + spec.windPhase * 1.6)
 
-        // Slight tracking shift with the cracking door edge while still attached
-        let doorShiftX: Double = hasDetached ? 0.0 : (dir * peekProgress * 3.0)
+        // Middle segment lags behind base by 0.82 rad — creates visible S-curve ripple!
+        let w1A: Double = sin(time * 24.0 + spec.windPhase - 0.82)
+        let w1B: Double = sin(time * 38.5 + spec.windPhase * 1.6 - 1.15)
 
-        // Perspective Z-approach curve: papers fly STRAIGHT TOWARD THE VIEWER'S FACE as doors pull open!
+        // Free tip lags by 1.68 rad + adds rapid high-frequency paper crackle snap!
+        let w2A: Double = sin(time * 24.0 + spec.windPhase - 1.68)
+        let w2B: Double = sin(time * 43.0 + spec.windPhase * 2.1 - 1.95)
+        let gust: Double = cos(time * 14.5 + spec.windPhase * 0.8)
+
+        let idleBreath: Double = sin(time * 2.6 + spec.windPhase) * 2.2
+
+        // Base stays mostly glued to wood door while peeking (small lift), then tumbles when detached
+        let baseLiftMag: Double = idleBreath * 0.6 + activeDraft * (14.0 + w0A * 9.0 + gust * 4.0) * spec.flapStrength
+        let peekBaseY: Double = dir * max(-8.0, min(34.0, baseLiftMag))
+        let peekBaseX: Double = activeDraft * (w0B * 6.5) * spec.flapStrength
+        let peekBaseZ: Double = activeDraft * (w0A * 3.5) * spec.flapStrength
+
+        // Mid-section bends sharply outward & ripples in traveling wave
+        let midMag: Double = idleBreath * 0.9 + waveDrive * (18.0 + w1A * 22.0 + w1B * 10.5)
+        let midBendY: Double = dir * max(-36.0, min(52.0, midMag))
+        let midBendX: Double = waveDrive * (w1B * 14.0 + gust * 6.5)
+        let midBendZ: Double = waveDrive * (w1A * 6.8)
+
+        // Free tip whips hardest with dramatic reverse-snap S-wave like thin paper in gale!
+        let tipMag: Double = idleBreath * 1.3 + waveDrive * (12.0 + w2A * 34.0 + w2B * 18.0)
+        let tipBendY: Double = dir * max(-54.0, min(64.0, tipMag))
+        let tipBendX: Double = waveDrive * (w2B * 22.0 - w1A * 8.0)
+        let tipBendZ: Double = waveDrive * (w2A * 10.5 + w2B * 4.5)
+
+        // Track slightly with the wider-peeking door edges while still attached
+        let doorShiftX: Double = hasDetached ? 0.0 : (dir * peekProgress * 7.5)
+
+        // Perspective Z-approach curve: papers fly STRAIGHT TOWARD THE VIEWER'S FACE!
         let zApproach: Double = pow(t, 1.38)
-        let swayX: Double = sin(t * 8.5 + spec.windPhase) * 22.0 * t
-        // Moderate radial spread so papers stay in view while looming huge toward the camera lens
-        let flyX: Double = hasDetached ? (dir * (zApproach * spec.flySpeedX * 0.62) + swayX) : 0.0
-        let radialYBias: Double = Double(spec.yRatio - 0.48) * 180.0 * zApproach
+        let swayX: Double = sin(t * 9.0 + spec.windPhase) * 24.0 * t
+        let flyX: Double = hasDetached ? (dir * (zApproach * spec.flySpeedX * 0.64) + swayX) : 0.0
+        let radialYBias: Double = Double(spec.yRatio - 0.48) * 185.0 * zApproach
         let flyY: Double = hasDetached
-            ? (radialYBias - sin(t * Double.pi) * (spec.flyLiftY * 0.65) + cos(t * 10.5 + spec.windPhase) * 14.0 * t)
+            ? (radialYBias - sin(t * Double.pi) * (spec.flyLiftY * 0.68) + cos(t * 11.0 + spec.windPhase) * 15.0 * t)
             : 0.0
 
-        let rotY: Double = hasDetached
-            ? (peekFlapY + t * spec.spinRateY + sin(t * 15.0 + spec.windPhase) * 32.0 * t)
-            : peekFlapY
-        let rotX: Double = hasDetached
-            ? (peekWhipX + t * spec.spinRateX + cos(t * 13.0 + spec.windPhase) * 26.0 * t)
-            : peekWhipX
-        let rotZ: Double = spec.baseAngle + (hasDetached
+        let baseRotY: Double = hasDetached
+            ? (peekBaseY + t * spec.spinRateY + sin(t * 15.0 + spec.windPhase) * 30.0 * t)
+            : peekBaseY
+        let baseRotX: Double = hasDetached
+            ? (peekBaseX + t * spec.spinRateX + cos(t * 13.0 + spec.windPhase) * 24.0 * t)
+            : peekBaseX
+        let baseRotZ: Double = spec.baseAngle + (hasDetached
             ? (easeOutT * spec.spinRateZ + sin(t * 11.0 + spec.windPhase) * 18.0 * t)
-            : peekWhipZ)
+            : peekBaseZ)
 
-        // Dramatic looming scale (1.0x -> ~3.6x-4.5x) as talismans rush right past the camera!
         let scale: CGFloat = 1.0 + CGFloat(zApproach) * (spec.scaleBoost * 3.15)
         let opacity: Double = t < 0.72 ? 1.0 : max(0.0, 1.0 - (t - 0.72) / 0.28)
         let tearReveal: CGFloat = CGFloat(min(1.0, hasDetached ? t * 4.0 : 0.0))
         let nearCameraBlur: CGFloat = (hasDetached && t > 0.56) ? CGFloat((t - 0.56) * 11.0) : 0.0
 
-        // Dynamic surface shading as the sheet rotates toward/away from the corridor lantern light
-        let lightShade: Double = max(-0.22, min(0.24, sin(rotY * Double.pi / 180.0) * 0.25))
+        // Per-segment light/shadow shading so creases visibly catch warm lantern light as the paper ripples!
+        let baseShade: Double = max(-0.22, min(0.24, sin(baseRotY * Double.pi / 180.0) * 0.24))
+        let midShade: Double = max(-0.26, min(0.28, sin((baseRotY + midBendY) * Double.pi / 180.0) * 0.28))
+        let tipShade: Double = max(-0.30, min(0.32, sin((baseRotY + midBendY + tipBendY) * Double.pi / 180.0) * 0.32))
 
         let posX: CGFloat = centerX + spec.baseOffsetX + CGFloat(doorShiftX + flyX)
         let posY: CGFloat = doorTopY + doorHeight * spec.yRatio + CGFloat(flyY)
@@ -327,20 +357,27 @@ private struct WashiPieceTransform {
         return WashiPieceTransform(
             posX: posX,
             posY: posY,
-            rotX: rotX,
-            rotY: rotY,
-            rotZ: rotZ,
+            baseRotY: baseRotY,
+            baseRotX: baseRotX,
+            baseRotZ: baseRotZ,
+            midBendY: midBendY,
+            midBendX: midBendX,
+            midBendZ: midBendZ,
+            tipBendY: tipBendY,
+            tipBendX: tipBendX,
+            tipBendZ: tipBendZ,
             scale: scale,
             opacity: opacity,
             tearReveal: tearReveal,
-            lightShade: lightShade,
+            baseShade: baseShade,
+            midShade: midShade,
+            tipShade: tipShade,
             nearCameraBlur: nearCameraBlur
         )
     }
 }
 
 /// Realistic weathered Washi Paper Shape with organic deckled edges & jagged center tear seam.
-/// Note: No decoupled outline warp so all ink, stamps, and borders whip 100% locked to the physical sheet!
 private struct WashiPaperShape: Shape {
     let isLeftDoorSide: Bool
     let isTornHalf: Bool
@@ -388,31 +425,28 @@ private struct WashiPaperShape: Shape {
     }
 }
 
-/// Standalone realistic Washi talisman sheet — paper, fibers, red frame, Hanko stamp, and kanji ink
-/// are all composited into ONE unified layer before 3D wind-whip rotation so everything flaps together!
-private struct WashiTalismanPieceView: View {
+/// Unified ink+paper artwork for a single talisman sheet (rendered inside each flexible segment slice).
+private struct WashiSheetArtwork: View {
     let spec: WashiTalismanPieceSpec
-    let tf: WashiPieceTransform
+    let tearReveal: CGFloat
+    let shade: Double
 
     var body: some View {
-        let gluedAnchor: UnitPoint = spec.isLeftDoorSide ? .leading : .trailing
         let shape = WashiPaperShape(
             isLeftDoorSide: spec.isLeftDoorSide,
             isTornHalf: spec.isTornHalf,
-            tearReveal: tf.tearReveal
+            tearReveal: tearReveal
         )
 
         ZStack {
-            // Aged, weathered low-light washi paper base (fits realistically into dark nocturnal corridor!)
             shape.fill(
                 LinearGradient(
-                    colors: [Color(hex: "#CFC0A3"), Color(hex: "#B5A282"), Color(hex: "#8E7B5E")],
+                    colors: [Color(hex: "#D9CAAE"), Color(hex: "#C2AF8E"), Color(hex: "#9A8667")],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
             )
 
-            // Fine washi fibers, paper crease patina & muted vermilion shrine border
             Canvas { ctx, size in
                 for i in 0..<5 {
                     let fy: CGFloat = size.height * CGFloat((i * 29 + spec.id * 7) % 86 + 7) / 100.0
@@ -439,70 +473,309 @@ private struct WashiTalismanPieceView: View {
                 } else {
                     border.addRect(CGRect(x: pad, y: pad, width: size.width - pad * 2, height: size.height - pad * 2))
                 }
-                ctx.stroke(border, with: .color(Color(hex: "#8A241C").opacity(0.68)), lineWidth: 0.65)
+                ctx.stroke(border, with: .color(Color(hex: "#94271E").opacity(0.74)), lineWidth: 0.68)
             }
             .clipShape(shape)
 
-            // Ink calligraphy + miniature vermilion Hanko seal (locked inside same ZStack so it whips 100% with the sheet!)
             HStack(spacing: 1.5) {
                 if spec.isLeftDoorSide {
                     miniHankoStamp().padding(.leading, 3.2)
                     Spacer(minLength: 1)
                     Text(spec.kanji)
                         .font(.system(size: spec.kanji.count > 1 ? 7.5 : 9.0, weight: .black, design: .serif))
-                        .foregroundStyle(Color(hex: "#19120D").opacity(0.88))
+                        .foregroundStyle(Color(hex: "#19120D").opacity(0.90))
                         .padding(.trailing, spec.isTornHalf ? 2.5 : 3.5)
                 } else {
                     Text(spec.kanji)
                         .font(.system(size: spec.kanji.count > 1 ? 7.5 : 9.0, weight: .black, design: .serif))
-                        .foregroundStyle(Color(hex: "#19120D").opacity(0.88))
+                        .foregroundStyle(Color(hex: "#19120D").opacity(0.90))
                         .padding(.leading, spec.isTornHalf ? 2.5 : 3.5)
                     Spacer(minLength: 1)
                     miniHankoStamp().padding(.trailing, 3.2)
                 }
             }
 
-            // Live 3D specular/shadow shading overlay as the paper sheet whips toward/away from the corridor light!
             shape.fill(
-                tf.lightShade >= 0
-                    ? Color(hex: "#FFE5B4").opacity(tf.lightShade)
-                    : Color.black.opacity(-tf.lightShade)
+                shade >= 0
+                    ? Color(hex: "#FFE7BA").opacity(shade)
+                    : Color.black.opacity(-shade)
             )
         }
         .frame(width: spec.width, height: spec.height)
         .overlay(shape.stroke(Color(hex: "#3E2C1B").opacity(0.45), lineWidth: 0.5))
-        .compositingGroup()
-        .shadow(
-            color: .black.opacity(0.72),
-            radius: 2.0 + CGFloat(abs(tf.rotY)) * 0.05,
-            x: CGFloat(spec.isLeftDoorSide ? -1.0 : 1.0) * CGFloat(abs(tf.rotY)) * 0.06,
-            y: 1.8 + CGFloat(abs(tf.rotY)) * 0.04
-        )
-        .scaleEffect(tf.scale)
-        .rotation3DEffect(.degrees(tf.rotY), axis: (x: 0, y: 1, z: 0), anchor: gluedAnchor, perspective: 0.40)
-        .rotation3DEffect(.degrees(tf.rotX), axis: (x: 1, y: 0, z: 0), anchor: gluedAnchor, perspective: 0.40)
-        .rotationEffect(.degrees(tf.rotZ), anchor: gluedAnchor)
-        .blur(radius: tf.nearCameraBlur)
-        .position(x: tf.posX, y: tf.posY)
-        .opacity(tf.opacity)
     }
 
     private func miniHankoStamp() -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 0.8)
-                .stroke(Color(hex: "#8F221A").opacity(0.82), lineWidth: 0.7)
+                .stroke(Color(hex: "#96241B").opacity(0.85), lineWidth: 0.7)
                 .frame(width: 6.0, height: 6.0)
             Text("印")
                 .font(.system(size: 4.2, weight: .bold, design: .serif))
-                .foregroundStyle(Color(hex: "#8F221A").opacity(0.82))
+                .foregroundStyle(Color(hex: "#96241B").opacity(0.85))
         }
     }
 }
 
-/// 100% Pure SwiftUI Craft: Dark Midnight 1-Point Perspective Corridor Leading to the Sealed Kura Vault
-/// Zero AI images — chiaroscuro candlelit corridor, deep dark nocturnal sanctuary behind the peeking door,
-/// real CoreMotion pendulum + fast wind-whip physics, smaller realistic weathered washi talismans whose
-/// entire ink+paper sheets whip rapidly in the escaping draft and detach unevenly on open.
+/// 3-Segment Articulated Flexible Paper Talisman View!
+/// Base stays glued to door, middle bends with phase lag, and free tip snaps with S-wave curl — genuine flexible paper!
+private struct WashiTalismanPieceView: View {
+    let spec: WashiTalismanPieceSpec
+    let tf: WashiPieceTransform
+
+    var body: some View {
+        let hingeAnchor: UnitPoint = spec.isLeftDoorSide ? .leading : .trailing
+        let chainDir: CGFloat = spec.isLeftDoorSide ? 1.0 : -1.0
+        let segW: CGFloat = spec.width / 3.0
+        let overlap: CGFloat = 0.6
+
+        // Segment 2 (Free whipping tip)
+        let tipSeg = sliceView(segmentIndex: 2, segW: segW, shade: tf.tipShade)
+            .rotation3DEffect(.degrees(tf.tipBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotation3DEffect(.degrees(tf.tipBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotationEffect(.degrees(tf.tipBendZ), anchor: hingeAnchor)
+
+        // Segment 1 (Mid flex bend + chained tip)
+        let midSeg = sliceView(segmentIndex: 1, segW: segW, shade: tf.midShade)
+            .overlay {
+                tipSeg.offset(x: chainDir * (segW - overlap))
+            }
+            .rotation3DEffect(.degrees(tf.midBendY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotation3DEffect(.degrees(tf.midBendX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.45)
+            .rotationEffect(.degrees(tf.midBendZ), anchor: hingeAnchor)
+
+        // Segment 0 (Glued base + chained mid & tip, anchored so full sheet centers at tf.posX)
+        let baseShiftX: CGFloat = -chainDir * segW
+
+        return sliceView(segmentIndex: 0, segW: segW, shade: tf.baseShade)
+            .overlay {
+                midSeg.offset(x: chainDir * (segW - overlap))
+            }
+            .shadow(
+                color: .black.opacity(0.68),
+                radius: 2.2 + CGFloat(abs(tf.midBendY)) * 0.04,
+                x: CGFloat(spec.isLeftDoorSide ? -1.0 : 1.0) * CGFloat(abs(tf.midBendY)) * 0.05,
+                y: 1.8 + CGFloat(abs(tf.tipBendY)) * 0.03
+            )
+            .scaleEffect(tf.scale, anchor: hingeAnchor)
+            .rotation3DEffect(.degrees(tf.baseRotY), axis: (x: 0, y: 1, z: 0), anchor: hingeAnchor, perspective: 0.42)
+            .rotation3DEffect(.degrees(tf.baseRotX), axis: (x: 1, y: 0, z: 0), anchor: hingeAnchor, perspective: 0.42)
+            .rotationEffect(.degrees(tf.baseRotZ), anchor: hingeAnchor)
+            .blur(radius: tf.nearCameraBlur)
+            .position(x: tf.posX + baseShiftX, y: tf.posY)
+            .opacity(tf.opacity)
+    }
+
+    private func sliceView(segmentIndex: Int, segW: CGFloat, shade: Double) -> some View {
+        // segmentIndex 0 = glued base, 1 = middle, 2 = free tip
+        let artOffsetX: CGFloat = {
+            if spec.isLeftDoorSide {
+                // Base is left slice (+segW), middle is center (0), tip is right slice (-segW)
+                return CGFloat(1 - segmentIndex) * segW
+            } else {
+                // Base is right slice (-segW), middle is center (0), tip is left slice (+segW)
+                return CGFloat(segmentIndex - 1) * segW
+            }
+        }()
+
+        return WashiSheetArtwork(spec: spec, tearReveal: tf.tearReveal, shade: shade)
+            .offset(x: artOffsetX)
+            .frame(width: segW + 0.8, height: spec.height)
+            .clipped()
+    }
+}
+
+/// Precomputed animation state for the Hero Talisman that flies straight onto the iPhone screen glass,
+/// slaps flat, sticks briefly, and then peels & slides downward off the screen!
+private struct ScreenSlapState {
+    let visible: Bool
+    let posX: CGFloat
+    let posY: CGFloat
+    let scale: CGFloat
+    let rotX: Double
+    let rotY: Double
+    let rotZ: Double
+    let opacity: Double
+    let blur: CGFloat
+    let cornerCurl: Double
+
+    static func compute(elapsed: Double, screenW: CGFloat, screenH: CGFloat) -> ScreenSlapState {
+        // Phase 0: Before launch (0.00 - 0.08s)
+        if elapsed < 0.08 || elapsed > 1.48 {
+            return ScreenSlapState(
+                visible: false, posX: screenW * 0.5, posY: screenH * 0.45,
+                scale: 0.2, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0
+            )
+        }
+
+        let slapTargetX: CGFloat = screenW * 0.53
+        let slapTargetY: CGFloat = screenH * 0.44
+
+        // Phase 1: Rocket from door seam onto glass (0.08s -> 0.38s)
+        if elapsed < 0.38 {
+            let p: Double = (elapsed - 0.08) / 0.30
+            let easeIn: Double = pow(p, 1.55)
+            let startX: CGFloat = screenW * 0.46
+            let startY: CGFloat = screenH * 0.36
+            let posX: CGFloat = startX + (slapTargetX - startX) * CGFloat(easeIn)
+            let posY: CGFloat = startY + (slapTargetY - startY) * CGFloat(easeIn) - CGFloat(sin(p * Double.pi) * 28.0)
+            let scale: CGFloat = 0.24 + CGFloat(easeIn) * 0.82 // reaches 1.06 on slap impact!
+            let rotY: Double = (1.0 - easeIn) * -64.0
+            let rotX: Double = (1.0 - easeIn) * 34.0
+            let rotZ: Double = 14.0 + easeIn * (-27.0) // lands at -13 deg
+            let opacity: Double = min(1.0, p * 4.0)
+            let blur: CGFloat = CGFloat(max(0.0, (1.0 - p) * 2.2))
+
+            return ScreenSlapState(
+                visible: true, posX: posX, posY: posY, scale: scale,
+                rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: blur,
+                cornerCurl: (1.0 - p) * 18.0
+            )
+        }
+
+        // Phase 2: Stuck flat on the iPhone glass with subtle slap recoil & wind flutter (0.38s -> 0.72s)
+        if elapsed < 0.72 {
+            let stickT: Double = (elapsed - 0.38) / 0.34
+            // Quick damped slap-flatten recoil right after 0.38s
+            let recoil: Double = exp(-stickT * 10.0) * cos(stickT * 26.0) * 0.055
+            let scale: CGFloat = 1.0 + CGFloat(recoil)
+            let microWiggle: Double = sin(elapsed * 32.0) * 0.65
+            let posY: CGFloat = slapTargetY + CGFloat(stickT * 4.0) // tiny initial micro-creep
+            let rotZ: Double = -13.0 + microWiggle
+            let cornerCurl: Double = 2.0 + sin(elapsed * 28.0) * 3.5
+
+            return ScreenSlapState(
+                visible: true, posX: slapTargetX, posY: posY, scale: scale,
+                rotX: 0.0, rotY: 0.0, rotZ: rotZ, opacity: 1.0, blur: 0.0,
+                cornerCurl: cornerCurl
+            )
+        }
+
+        // Phase 3: Peels slightly & slides downward off the glass (0.72s -> 1.48s)
+        let slideT: Double = min(1.0, (elapsed - 0.72) / 0.76)
+        let gravityCurve: Double = pow(slideT, 2.25)
+        let driftX: CGFloat = CGFloat(sin(slideT * 2.8) * 14.0 - gravityCurve * 26.0)
+        let dropY: CGFloat = CGFloat(gravityCurve) * (screenH * 0.74)
+        let posX: CGFloat = slapTargetX + driftX
+        let posY: CGFloat = slapTargetY + 4.0 + dropY
+        let scale: CGFloat = 1.0 - CGFloat(gravityCurve) * 0.06
+        let rotX: Double = gravityCurve * 22.0 // top edge peels away from glass as it slides
+        let rotY: Double = sin(slideT * 4.2) * 8.0
+        let rotZ: Double = -13.0 - gravityCurve * 15.0
+        let opacity: Double = slideT < 0.58 ? 1.0 : max(0.0, 1.0 - (slideT - 0.58) / 0.42)
+
+        return ScreenSlapState(
+            visible: opacity > 0.01, posX: posX, posY: posY, scale: scale,
+            rotX: rotX, rotY: rotY, rotZ: rotZ, opacity: opacity, blur: CGFloat(gravityCurve * 1.4),
+            cornerCurl: 6.0 + gravityCurve * 24.0
+        )
+    }
+}
+
+/// Large, crisp close-up Washi sealing talisman that slaps straight onto the screen glass and slides down!
+private struct ScreenSlapTalismanView: View {
+    let state: ScreenSlapState
+
+    var body: some View {
+        let w: CGFloat = 248.0
+        let h: CGFloat = 104.0
+
+        ZStack {
+            // Weathered cream-ochre Washi paper sheet
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(hex: "#E6D8BC"), Color(hex: "#CEBC9A"), Color(hex: "#B09B78")],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            // Authentic paper grain fibers + double vermilion shrine border
+            Canvas { ctx, size in
+                for i in 0..<18 {
+                    let fy: CGFloat = size.height * CGFloat((i * 23 + 9) % 88 + 6) / 100.0
+                    let fx1: CGFloat = CGFloat((i * 19) % 52) / 100.0 * size.width
+                    let fx2: CGFloat = fx1 + size.width * (0.22 + CGFloat(i % 3) * 0.09)
+                    var fp = Path()
+                    fp.move(to: CGPoint(x: fx1, y: fy))
+                    fp.addLine(to: CGPoint(x: fx2, y: fy + (i % 2 == 0 ? 1.8 : -1.5)))
+                    ctx.stroke(fp, with: .color(Color(hex: "#6E5A3E").opacity(0.24)), lineWidth: 0.9)
+                }
+
+                // Subtle diagonal paper crease
+                var crease = Path()
+                crease.move(to: CGPoint(x: size.width * 0.28, y: 0))
+                crease.addLine(to: CGPoint(x: size.width * 0.36, y: size.height))
+                ctx.stroke(crease, with: .color(Color.black.opacity(0.08)), lineWidth: 2.2)
+
+                let outerPad: CGFloat = 6.5
+                let innerPad: CGFloat = 10.5
+                ctx.stroke(
+                    Path(CGRect(x: outerPad, y: outerPad, width: size.width - outerPad * 2, height: size.height - outerPad * 2)),
+                    with: .color(Color(hex: "#9B251B").opacity(0.84)),
+                    lineWidth: 2.2
+                )
+                ctx.stroke(
+                    Path(CGRect(x: innerPad, y: innerPad, width: size.width - innerPad * 2, height: size.height - innerPad * 2)),
+                    with: .color(Color(hex: "#9B251B").opacity(0.50)),
+                    lineWidth: 1.0
+                )
+            }
+
+            // Bold Japanese calligraphy + vermilion Hanko seal stamp
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .stroke(Color(hex: "#A6261C").opacity(0.90), lineWidth: 2.2)
+                        .frame(width: 30, height: 30)
+                    Text("蔵印")
+                        .font(.system(size: 11.5, weight: .black, design: .serif))
+                        .foregroundStyle(Color(hex: "#A6261C").opacity(0.90))
+                }
+                .rotationEffect(.degrees(-4))
+
+                Text("蔵  封  神  護")
+                    .font(.system(size: 27, weight: .black, design: .serif))
+                    .foregroundStyle(Color(hex: "#18110C").opacity(0.92))
+                    .tracking(2.0)
+            }
+            .padding(.horizontal, 18)
+
+            // Subtle glass-contact vignette & top-edge peel sheen
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(min(0.18, state.cornerCurl * 0.008)),
+                    Color.clear,
+                    Color.black.opacity(0.14)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .frame(width: w, height: h)
+        .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                .stroke(Color(hex: "#45321E").opacity(0.55), lineWidth: 1.0)
+        )
+        .compositingGroup()
+        .shadow(color: Color.black.opacity(0.72), radius: 14, x: 4, y: 10)
+        .scaleEffect(state.scale)
+        .rotation3DEffect(.degrees(state.rotY), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+        .rotation3DEffect(.degrees(state.rotX), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.45)
+        .rotationEffect(.degrees(state.rotZ))
+        .blur(radius: state.blur)
+        .position(x: state.posX, y: state.posY)
+        .opacity(state.opacity)
+        .allowsHitTesting(false)
+    }
+}
+
+/// 100% Pure SwiftUI Craft: Dark Midnight 1-Point Perspective Corridor Leading to the Iconic Mystery Vault Doors
+/// Zero AI images — high-clarity Conan-style carved mahogany-walnut double doors, wider peek-ajar reveal into
+/// pitch-black void with intermittent eerie violet glints, 3-segment flexible paper-wave Washi talismans,
+/// and a hero talisman that slaps onto the screen glass before sliding down on vault entry.
 struct SplashView: View {
     @EnvironmentObject private var store: KuraStore
     var onFinished: () -> Void
@@ -531,10 +804,10 @@ struct SplashView: View {
             let w: CGFloat = geo.size.width
             let h: CGFloat = geo.size.height
 
-            let doorAreaWidth: CGFloat = min(w * 0.50, 224.0)
-            let doorAreaHeight: CGFloat = min(h * 0.41, 360.0)
+            let doorAreaWidth: CGFloat = min(w * 0.52, 232.0)
+            let doorAreaHeight: CGFloat = min(h * 0.42, 368.0)
             let halfDoorW: CGFloat = doorAreaWidth / 2.0
-            let doorTopY: CGFloat = h * 0.285
+            let doorTopY: CGFloat = h * 0.28
             let doorBottomY: CGFloat = doorTopY + doorAreaHeight
             let doorLeftX: CGFloat = (w - doorAreaWidth) / 2.0
             let doorRightX: CGFloat = doorLeftX + doorAreaWidth
@@ -545,39 +818,84 @@ struct SplashView: View {
                 let elapsedSinceUnseal: Double = unsealStartTime.map { max(0.0, now - $0) } ?? 0.0
                 let blowProgress: Double = min(1.0, elapsedSinceUnseal / 1.15)
 
-                ZStack {
-                    // 0. Deepest Sumi-Obsidian Void
-                    Color(hex: "#030305").ignoresSafeArea()
+                // Intermittent eerie violet glint harmonics ("สีดำแบบมีแสงสีม่วงแวบๆ")
+                let glintWaveA: Double = pow(max(0.0, sin(now * 2.7) * sin(now * 6.3 + 0.9)), 2.6)
+                let glintWaveB: Double = pow(max(0.0, cos(now * 3.9 + 1.4) * sin(now * 8.1)), 3.2)
+                let violetGlint: Double = min(1.0, glintWaveA * 0.85 + glintWaveB * 0.70)
+                let interiorReveal: Double = max(peekProgress, isOpening ? min(1.0, elapsedSinceUnseal * 3.0) : 0.0)
+                let slapState = isOpening
+                    ? ScreenSlapState.compute(elapsed: elapsedSinceUnseal, screenW: w, screenH: h)
+                    : ScreenSlapState(visible: false, posX: w * 0.5, posY: h * 0.45, scale: 0.2, rotX: 0, rotY: 0, rotZ: 0, opacity: 0, blur: 0, cornerCurl: 0)
 
-                    // 1. Deep Nocturnal Sealed Interior Behind the Vault Doors (Dark & Mysterious when peeking!)
+                ZStack {
+                    // 0. Deepest Pitch-Black Void
+                    Color(hex: "#020204").ignoresSafeArea()
+
+                    // 1. Pitch-Black Mysterious Interior Behind Doors + Intermittent Violet Glints ("แวบๆ")
                     ZStack {
                         LinearGradient(
                             colors: [
-                                Color(hex: "#04050A"),
-                                Color(hex: "#090B14"),
-                                Color(hex: "#050509"),
-                                Color(hex: "#020203")
+                                Color(hex: "#010103"),
+                                Color(hex: "#030208"),
+                                Color(hex: "#020105"),
+                                Color(hex: "#000001")
                             ],
                             startPoint: .top,
                             endPoint: .bottom
                         )
 
-                        // Whisper-subtle cold moonlight mist deep inside the dark sanctuary
+                        // Deep purple ambient breath deep inside the pitch black
                         RadialGradient(
                             colors: [
-                                Color(hex: "#2C354D").opacity(0.32 + peekProgress * 0.22),
-                                Color(hex: "#141826").opacity(0.24),
+                                Color(hex: "#5B24B8").opacity((0.12 + violetGlint * 0.36) * interiorReveal),
+                                Color(hex: "#281054").opacity((0.10 + violetGlint * 0.18) * interiorReveal),
                                 Color.clear
                             ],
-                            center: UnitPoint(x: 0.5, y: 0.42),
-                            startRadius: 4,
-                            endRadius: doorAreaWidth * 0.68
+                            center: UnitPoint(x: 0.5 + sin(now * 1.4) * 0.08, y: 0.44 + cos(now * 1.1) * 0.05),
+                            startRadius: 2,
+                            endRadius: doorAreaWidth * 0.58
                         )
+
+                        // Sharp intermittent violet shimmer glint streak flashing inside the darkness
+                        if interiorReveal > 0.05 && violetGlint > 0.08 {
+                            Ellipse()
+                                .fill(
+                                    RadialGradient(
+                                        colors: [
+                                            Color(hex: "#D6A8FF").opacity(0.55 * violetGlint * interiorReveal),
+                                            Color(hex: "#8A3FFC").opacity(0.32 * violetGlint * interiorReveal),
+                                            Color.clear
+                                        ],
+                                        center: .center,
+                                        startRadius: 1,
+                                        endRadius: doorAreaWidth * 0.28
+                                    )
+                                )
+                                .frame(width: doorAreaWidth * 0.34, height: doorAreaHeight * 0.52)
+                                .offset(x: CGFloat(sin(now * 2.1) * 14.0), y: CGFloat(cos(now * 1.7) * 22.0))
+                                .blur(radius: 10)
+                        }
+
+                        // Tiny violet spirit glints winking in the black void
+                        if interiorReveal > 0.10 {
+                            Canvas { ctx, size in
+                                for i in 0..<6 {
+                                    let seed: Double = Double(i) * 1.83 + 0.7
+                                    let blink: Double = pow(max(0.0, sin(now * (3.2 + Double(i) * 0.7) + seed)), 5.0)
+                                    guard blink > 0.12 else { continue }
+                                    let px: CGFloat = size.width * (0.34 + CGFloat((i * 19) % 33) / 100.0)
+                                    let py: CGFloat = size.height * (0.24 + CGFloat((i * 27) % 52) / 100.0)
+                                    let r: CGFloat = 1.6 + CGFloat(blink) * 2.2
+                                    let rect = CGRect(x: px - r, y: py - r, width: r * 2, height: r * 2)
+                                    ctx.fill(Path(ellipseIn: rect), with: .color(Color(hex: "#CFA0FF").opacity(blink * 0.85 * interiorReveal)))
+                                }
+                            }
+                        }
                     }
                     .frame(width: doorAreaWidth + 12, height: doorAreaHeight + 12)
                     .position(x: w / 2, y: doorTopY + doorAreaHeight / 2)
 
-                    // 2. Full 1-Point Perspective Corridor Scene (Re-lit Chiaroscuro: Cool Midnight Shadows + Warm Candlelight!)
+                    // 2. Full 1-Point Perspective Corridor Scene
                     ZStack {
                         perspectiveCorridorArchitecture(
                             w: w,
@@ -587,12 +905,13 @@ struct SplashView: View {
                             doorTopY: doorTopY,
                             doorBottomY: doorBottomY,
                             flicker: physics.flameFlicker,
-                            peekDraft: peekProgress
+                            peekDraft: peekProgress,
+                            violetGlint: violetGlint
                         )
 
                         vaultDoorFrame(w: w, doorW: doorAreaWidth, doorH: doorAreaHeight, topY: doorTopY)
 
-                        // 3. Heavy Dark Cedar Double Vault Doors (Pull OPEN TOWARD VIEWER in 3D!)
+                        // 3. Iconic High-Clarity Detective-Conan-Style Carved Wood Double Doors (Pull TOWARD VIEWER!)
                         HStack(spacing: 0) {
                             vaultDoorLeaf(isLeft: true, width: halfDoorW, height: doorAreaHeight)
                                 .rotation3DEffect(
@@ -600,7 +919,7 @@ struct SplashView: View {
                                     axis: (x: 0, y: 1, z: 0),
                                     anchor: .leading,
                                     anchorZ: 0,
-                                    perspective: 0.46
+                                    perspective: 0.44
                                 )
 
                             vaultDoorLeaf(isLeft: false, width: halfDoorW, height: doorAreaHeight)
@@ -609,41 +928,42 @@ struct SplashView: View {
                                     axis: (x: 0, y: 1, z: 0),
                                     anchor: .trailing,
                                     anchorZ: 0,
-                                    perspective: 0.46
+                                    perspective: 0.44
                                 )
                         }
                         .frame(width: doorAreaWidth, height: doorAreaHeight)
                         .position(x: w / 2, y: doorTopY + doorAreaHeight / 2)
 
-                        // 3b. Subtle Nocturnal Mist Draft Seam (Dark interior with whisper of cool moonlit haze, NO blinding glare!)
+                        // 3b. Center Seam & Subtle Escaping Violet Glint Mist when Peeking Wide
                         ZStack {
                             Rectangle()
-                                .fill(Color.black.opacity(0.88))
-                                .frame(width: 2.0, height: doorAreaHeight - 2)
+                                .fill(Color.black.opacity(0.90))
+                                .frame(width: 2.2, height: doorAreaHeight - 2)
+                                .opacity(doorOpenAngle > 4 ? 0 : 1)
 
-                            if peekProgress > 0.02 {
+                            if peekProgress > 0.04 {
                                 Rectangle()
                                     .fill(
                                         LinearGradient(
                                             colors: [
                                                 Color.clear,
-                                                Color(hex: "#6B7C9E").opacity(0.16 * peekProgress),
-                                                Color(hex: "#4A5875").opacity(0.10 * peekProgress),
+                                                Color(hex: "#9B5CFF").opacity((0.08 + violetGlint * 0.24) * peekProgress),
+                                                Color(hex: "#5824A8").opacity((0.06 + violetGlint * 0.14) * peekProgress),
                                                 Color.clear
                                             ],
                                             startPoint: .top,
                                             endPoint: .bottom
                                         )
                                     )
-                                    .frame(width: 14 + CGFloat(peekProgress) * 18, height: doorAreaHeight - 8)
-                                    .blur(radius: 10)
+                                    .frame(width: 18 + CGFloat(peekProgress) * 28, height: doorAreaHeight - 10)
+                                    .blur(radius: 12)
                             }
                         }
                         .position(x: w / 2, y: doorTopY + doorAreaHeight / 2)
-                        .opacity(doorOpenAngle > 22 ? 0 : 1)
+                        .opacity(doorOpenAngle > 42 ? 0 : 1)
                         .allowsHitTesting(false)
 
-                        // 4. Multi-Layer Slender Realistic Washi Talismans (6 Seals / 10 Uneven Pieces!)
+                        // 4. Multi-Layer 3-Segment Flexible Washi Talismans (Rippling Paper Wave!)
                         multiTalismanLayer(
                             centerX: w / 2,
                             doorTopY: doorTopY,
@@ -670,7 +990,7 @@ struct SplashView: View {
                         // 7. Glowing Red Chōchin Lantern (`蔵`) on Left Arch
                         chochinLanternAssembly(x: doorLeftX + 10, topY: doorTopY - 32)
 
-                        // 8. Four Wall-Mounted Japanese Andon Sconces (True Physical Light Sources!)
+                        // 8. Four Wall-Mounted Japanese Andon Sconces
                         corridorWallSconces(
                             w: w,
                             h: h,
@@ -681,30 +1001,30 @@ struct SplashView: View {
                             flicker: physics.flameFlicker
                         )
 
-                        // 9. Floating Dust Motes (warm amber near sconces, cool silver-mist near dark door draft)
+                        // 9. Floating Dust Motes
                         spiritDustMotes(w: w, h: h, time: now, draftBoost: physics.draftStrength)
 
-                        // 10. Cinematic Chiaroscuro Depth Vignette
+                        // 10. Soft Depth Vignette (preserves clear door visibility in center!)
                         RadialGradient(
                             colors: [
                                 Color.clear,
-                                Color(hex: "#040407").opacity(0.32),
-                                Color(hex: "#020204").opacity(0.82)
+                                Color(hex: "#040407").opacity(0.22),
+                                Color(hex: "#020204").opacity(0.76)
                             ],
                             center: UnitPoint(x: 0.5 + physics.tiltX * 0.04, y: 0.46),
-                            startRadius: w * 0.25,
-                            endRadius: h * 0.62
+                            startRadius: w * 0.30,
+                            endRadius: h * 0.64
                         )
                         .allowsHitTesting(false)
                     }
                     .scaleEffect(cameraZoom, anchor: UnitPoint(x: 0.5, y: 0.49))
                     .offset(x: physics.tiltX * -8, y: physics.tiltY * -5)
 
-                    // 11. Deep Obsidian Atmospheric Veil on Surge Entry (matches dark interior!)
+                    // 11. Deep Obsidian Atmospheric Veil on Surge Entry
                     RadialGradient(
                         colors: [
-                            Color(hex: "#0A0B12").opacity(0.95),
-                            Color(hex: "#030305")
+                            Color(hex: "#0B0716").opacity(0.95),
+                            Color(hex: "#020204")
                         ],
                         center: .center,
                         startRadius: 10,
@@ -713,6 +1033,11 @@ struct SplashView: View {
                     .ignoresSafeArea()
                     .opacity(exitDarkVeilOpacity)
                     .allowsHitTesting(false)
+
+                    // 11b. HERO SCREEN-SLAP TALISMAN (flies onto iPhone glass, sticks briefly, then slides down & vanishes!)
+                    if slapState.visible {
+                        ScreenSlapTalismanView(state: slapState)
+                    }
 
                     // 12. Minimalist Bottom Prompt
                     VStack(spacing: 8) {
@@ -816,7 +1141,7 @@ struct SplashView: View {
         }
     }
 
-    // MARK: - Press-and-Hold Dark Peek-Ajar Gimmick
+    // MARK: - Press-and-Hold Wider Dark Peek-Ajar Gimmick (32° Pull-Open!)
 
     private func beginDoorPeek() {
         guard !isOpening && !isPeeking else { return }
@@ -824,15 +1149,15 @@ struct SplashView: View {
         UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.85)
         physics.setPeeking(true)
 
-        withAnimation(.timingCurve(0.24, 0.85, 0.30, 1.0, duration: 0.42)) {
-            doorOpenAngle = 16.0
+        withAnimation(.timingCurve(0.22, 0.88, 0.28, 1.0, duration: 0.46)) {
+            doorOpenAngle = 32.0
             peekProgress = 1.0
-            cameraZoom = 1.08
+            cameraZoom = 1.12
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
             guard isPeeking && !isOpening else { return }
-            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.45)
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.48)
         }
     }
 
@@ -841,20 +1166,20 @@ struct SplashView: View {
         isPeeking = false
         physics.setPeeking(false)
 
-        withAnimation(.timingCurve(0.32, 0.0, 0.22, 1.0, duration: 0.34)) {
+        withAnimation(.timingCurve(0.32, 0.0, 0.22, 1.0, duration: 0.36)) {
             doorOpenAngle = 0.0
             peekProgress = 0.0
             cameraZoom = 1.0
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
             guard !isOpening && !isPeeking else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.68)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.72)
             physics.triggerCloseRecoil()
         }
     }
 
-    // MARK: - Unseal + Uneven Multi-Paper Blow-Out + Outward 3D Door Swing + High-Momentum Corridor Surge
+    // MARK: - Unseal + Screen-Slap Talisman + Outward 3D Door Swing + High-Momentum Corridor Surge
 
     private func openVaultWithMomentum() {
         guard !isOpening else { return }
@@ -871,33 +1196,38 @@ struct SplashView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            withAnimation(.timingCurve(0.22, 0.85, 0.26, 1.0, duration: 0.96)) {
-                doorOpenAngle = 84.0
+            withAnimation(.timingCurve(0.22, 0.85, 0.26, 1.0, duration: 1.02)) {
+                doorOpenAngle = 86.0
             }
-            withAnimation(.timingCurve(0.46, 0.04, 0.22, 1.0, duration: 1.06)) {
-                cameraZoom = 3.15
-            }
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.68) {
-            withAnimation(.easeIn(duration: 0.36)) {
-                exitDarkVeilOpacity = 0.92
+            withAnimation(.timingCurve(0.46, 0.04, 0.22, 1.0, duration: 1.16)) {
+                cameraZoom = 3.25
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.02) {
-            withAnimation(.easeOut(duration: 0.30)) {
+        // Crisp haptic slap right as the hero talisman hits the iPhone glass (0.38s)!
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.92)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.86) {
+            withAnimation(.easeIn(duration: 0.42)) {
+                exitDarkVeilOpacity = 0.94
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.38) {
+            withAnimation(.easeOut(duration: 0.28)) {
                 sceneOpacity = 0.0
             }
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.32) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.66) {
             physics.stop()
             onFinished()
         }
     }
 
-    // MARK: - Multi-Layer Slender Realistic Washi Talismans
+    // MARK: - Multi-Layer Flexible Washi Talismans
 
     private func multiTalismanLayer(
         centerX: CGFloat,
@@ -942,7 +1272,7 @@ struct SplashView: View {
                 let isRedSealBit: Bool = (i % 4 == 0)
 
                 RoundedRectangle(cornerRadius: 0.8)
-                    .fill(isRedSealBit ? Color(hex: "#9E2E24") : Color(hex: "#CBBBA0"))
+                    .fill(isRedSealBit ? Color(hex: "#9E2E24") : Color(hex: "#D2C2A6"))
                     .frame(width: isRedSealBit ? 3.2 : 5.4, height: isRedSealBit ? 2.6 : 3.2)
                     .scaleEffect(1.0 + CGFloat(pow(t, 1.35)) * 2.65)
                     .rotation3DEffect(.degrees(t * (280.0 + Double(i) * 48.0)), axis: (x: 0.6, y: 1.0, z: 0.35))
@@ -954,7 +1284,7 @@ struct SplashView: View {
         .allowsHitTesting(false)
     }
 
-    // MARK: - Re-Lit Chiaroscuro 1-Point Perspective Corridor Architecture
+    // MARK: - 1-Point Perspective Corridor Architecture
 
     private func perspectiveCorridorArchitecture(
         w: CGFloat,
@@ -964,11 +1294,12 @@ struct SplashView: View {
         doorTopY: CGFloat,
         doorBottomY: CGFloat,
         flicker: Double,
-        peekDraft: Double
+        peekDraft: Double,
+        violetGlint: Double
     ) -> some View {
-        let frameLeft = doorLeftX - 14
-        let frameRight = doorRightX + 14
-        let frameTop = doorTopY - 16
+        let frameLeft = doorLeftX - 16
+        let frameRight = doorRightX + 16
+        let frameTop = doorTopY - 18
         let frameBottom = doorBottomY + 4
 
         return ZStack {
@@ -983,11 +1314,11 @@ struct SplashView: View {
                 let ibl = CGPoint(x: frameLeft, y: frameBottom)
                 let ibr = CGPoint(x: frameRight, y: frameBottom)
 
-                // 1. CEILING (deep charcoal-cypress timber fading into cool nocturnal dark)
+                // 1. CEILING
                 var ceilPath = Path()
                 ceilPath.move(to: tl); ceilPath.addLine(to: tr); ceilPath.addLine(to: itr); ceilPath.addLine(to: itl); ceilPath.closeSubpath()
                 ctx.fill(ceilPath, with: .linearGradient(
-                    Gradient(colors: [Color(hex: "#040406"), Color(hex: "#110C09")]),
+                    Gradient(colors: [Color(hex: "#050407"), Color(hex: "#140E0A")]),
                     startPoint: CGPoint(x: size.width / 2, y: 0),
                     endPoint: CGPoint(x: size.width / 2, y: frameTop)
                 ))
@@ -997,8 +1328,8 @@ struct SplashView: View {
                     var p = Path()
                     p.move(to: CGPoint(x: t * size.width, y: 0))
                     p.addLine(to: CGPoint(x: frameLeft + t * (frameRight - frameLeft), y: frameTop))
-                    ctx.stroke(p, with: .color(Color(hex: "#1C130E").opacity(0.70)), lineWidth: 5)
-                    ctx.stroke(p, with: .color(Color.black.opacity(0.90)), lineWidth: 1.4)
+                    ctx.stroke(p, with: .color(Color(hex: "#211610").opacity(0.70)), lineWidth: 5)
+                    ctx.stroke(p, with: .color(Color.black.opacity(0.88)), lineWidth: 1.4)
                 }
                 for d in [0.22, 0.54, 0.80] as [CGFloat] {
                     let y = d * frameTop
@@ -1007,15 +1338,15 @@ struct SplashView: View {
                     var cb = Path()
                     cb.move(to: CGPoint(x: lx, y: y))
                     cb.addLine(to: CGPoint(x: rx, y: y))
-                    ctx.stroke(cb, with: .color(Color(hex: "#140D09")), lineWidth: (1.2 - d * 0.6) * 14)
-                    ctx.stroke(cb, with: .color(Color(hex: "#6B4628").opacity(0.20 * flicker)), lineWidth: 0.9)
+                    ctx.stroke(cb, with: .color(Color(hex: "#170F0A")), lineWidth: (1.2 - d * 0.6) * 14)
+                    ctx.stroke(cb, with: .color(Color(hex: "#784E2C").opacity(0.24 * flicker)), lineWidth: 0.9)
                 }
 
-                // 2. LEFT & RIGHT ANGLED CORRIDOR WALLS (rich dark plaster + aged cypress, illuminated by sconces)
+                // 2. LEFT & RIGHT ANGLED CORRIDOR WALLS (slightly darker than doors so Conan doors pop clearly!)
                 var leftWall = Path()
                 leftWall.move(to: tl); leftWall.addLine(to: itl); leftWall.addLine(to: ibl); leftWall.addLine(to: bl); leftWall.closeSubpath()
                 ctx.fill(leftWall, with: .linearGradient(
-                    Gradient(colors: [Color(hex: "#070608"), Color(hex: "#140E0B"), Color(hex: "#1B130D")]),
+                    Gradient(colors: [Color(hex: "#080609"), Color(hex: "#150F0B"), Color(hex: "#1F150F")]),
                     startPoint: CGPoint(x: 0, y: size.height * 0.5),
                     endPoint: CGPoint(x: frameLeft, y: size.height * 0.5)
                 ))
@@ -1023,7 +1354,7 @@ struct SplashView: View {
                 var rightWall = Path()
                 rightWall.move(to: tr); rightWall.addLine(to: itr); rightWall.addLine(to: ibr); rightWall.addLine(to: br); rightWall.closeSubpath()
                 ctx.fill(rightWall, with: .linearGradient(
-                    Gradient(colors: [Color(hex: "#070608"), Color(hex: "#140E0B"), Color(hex: "#1B130D")]),
+                    Gradient(colors: [Color(hex: "#080609"), Color(hex: "#150F0B"), Color(hex: "#1F150F")]),
                     startPoint: CGPoint(x: size.width, y: size.height * 0.5),
                     endPoint: CGPoint(x: frameRight, y: size.height * 0.5)
                 ))
@@ -1039,8 +1370,8 @@ struct SplashView: View {
                     var rail = Path()
                     rail.move(to: CGPoint(x: nearTop.x, y: railNearY))
                     rail.addLine(to: CGPoint(x: farTop.x, y: railFarY))
-                    ctx.stroke(rail, with: .color(Color(hex: "#0A0705")), lineWidth: 5)
-                    ctx.stroke(rail, with: .color(Color(hex: "#8A5B32").opacity(0.24 * flicker)), lineWidth: 0.9)
+                    ctx.stroke(rail, with: .color(Color(hex: "#0C0806")), lineWidth: 5)
+                    ctx.stroke(rail, with: .color(Color(hex: "#8F6036").opacity(0.26 * flicker)), lineWidth: 0.9)
 
                     for d in [0.22, 0.54, 0.80] as [CGFloat] {
                         let px = nearTop.x + (farTop.x - nearTop.x) * d
@@ -1050,12 +1381,12 @@ struct SplashView: View {
                         var post = Path()
                         post.move(to: CGPoint(x: px, y: pyTop))
                         post.addLine(to: CGPoint(x: px, y: pyBot))
-                        ctx.stroke(post, with: .color(Color(hex: "#0E0906")), lineWidth: postW)
+                        ctx.stroke(post, with: .color(Color(hex: "#100A07")), lineWidth: postW)
                         let edgeX = px + (isLeft ? postW * 0.45 : -postW * 0.45)
                         var hl = Path()
                         hl.move(to: CGPoint(x: edgeX, y: pyTop))
                         hl.addLine(to: CGPoint(x: edgeX, y: pyBot))
-                        ctx.stroke(hl, with: .color(Color(hex: "#CC8A48").opacity(0.28 * flicker)), lineWidth: 1.0)
+                        ctx.stroke(hl, with: .color(Color(hex: "#D4904C").opacity(0.30 * flicker)), lineWidth: 1.0)
                     }
 
                     var seamBot = Path()
@@ -1066,11 +1397,11 @@ struct SplashView: View {
                     ctx.stroke(seamTop, with: .color(.black.opacity(0.82)), lineWidth: 4.0)
                 }
 
-                // 3. POLISHED DARK CYPRESS FLOORBOARDS (subtle cool-night center sheen + warm sconce pools)
+                // 3. POLISHED DARK WOOD FLOORBOARDS
                 var floorPath = Path()
                 floorPath.move(to: ibl); floorPath.addLine(to: ibr); floorPath.addLine(to: br); floorPath.addLine(to: bl); floorPath.closeSubpath()
                 ctx.fill(floorPath, with: .linearGradient(
-                    Gradient(colors: [Color(hex: "#16110E"), Color(hex: "#0D0907"), Color(hex: "#040304")]),
+                    Gradient(colors: [Color(hex: "#1B140F"), Color(hex: "#0E0A08"), Color(hex: "#040304")]),
                     startPoint: CGPoint(x: size.width / 2, y: frameBottom),
                     endPoint: CGPoint(x: size.width / 2, y: size.height)
                 ))
@@ -1087,7 +1418,7 @@ struct SplashView: View {
                     var sheen = Path()
                     sheen.move(to: CGPoint(x: topX + 1.2, y: frameBottom))
                     sheen.addLine(to: CGPoint(x: botX + 1.8, y: size.height))
-                    ctx.stroke(sheen, with: .color(Color(hex: "#8A6542").opacity(0.14)), lineWidth: 0.85)
+                    ctx.stroke(sheen, with: .color(Color(hex: "#966E48").opacity(0.16)), lineWidth: 0.85)
                 }
 
                 for fStep in [0.06, 0.16, 0.30, 0.49, 0.72] as [CGFloat] {
@@ -1100,29 +1431,33 @@ struct SplashView: View {
                     ctx.stroke(hp, with: .color(.black.opacity(0.52)), lineWidth: 1.2)
                 }
 
-                // Subtle cool-shadow threshold seam (dark nocturnal interior, no bright yellow bar)
+                // Threshold seam catching subtle violet glint when peeking
                 var thresh = Path()
                 thresh.move(to: CGPoint(x: frameLeft + 8, y: frameBottom))
                 thresh.addLine(to: CGPoint(x: frameRight - 8, y: frameBottom))
-                ctx.stroke(thresh, with: .color(Color(hex: "#586888").opacity(0.14 + peekDraft * 0.18)), lineWidth: 1.8)
+                ctx.stroke(
+                    thresh,
+                    with: .color(Color(hex: "#8E54E9").opacity(0.12 + peekDraft * (0.12 + violetGlint * 0.30))),
+                    lineWidth: 2.0
+                )
             }
 
-            // Whisper-subtle cool nocturnal mist reflection on dark floorboards when peeking ajar
-            if peekDraft > 0.02 {
+            // Subtle intermittent violet glint reflection on dark floorboards when peeking wide
+            if peekDraft > 0.04 {
                 Ellipse()
                     .fill(
                         RadialGradient(
                             colors: [
-                                Color(hex: "#586B8F").opacity(0.14 * peekDraft),
-                                Color(hex: "#252E42").opacity(0.06 * peekDraft),
+                                Color(hex: "#8B4CFF").opacity((0.08 + violetGlint * 0.22) * peekDraft),
+                                Color(hex: "#3A1878").opacity((0.06 + violetGlint * 0.10) * peekDraft),
                                 Color.clear
                             ],
                             center: .top,
                             startRadius: 4,
-                            endRadius: w * 0.42
+                            endRadius: w * 0.44
                         )
                     )
-                    .frame(width: w * 0.46, height: max(150, (h - frameBottom) * 0.72))
+                    .frame(width: w * 0.50, height: max(150, (h - frameBottom) * 0.74))
                     .position(x: w / 2, y: frameBottom + (h - frameBottom) * 0.32)
                     .allowsHitTesting(false)
             }
@@ -1130,7 +1465,7 @@ struct SplashView: View {
         .frame(width: w, height: h)
     }
 
-    // MARK: - 4 Wall-Mounted Japanese Andon Sconces (Primary Warm Candlelight Sources)
+    // MARK: - 4 Wall-Mounted Japanese Andon Sconces
 
     private func corridorWallSconces(
         w: CGFloat,
@@ -1141,9 +1476,9 @@ struct SplashView: View {
         doorBottomY: CGFloat,
         flicker: Double
     ) -> some View {
-        let frameLeft = doorLeftX - 14
-        let frameRight = doorRightX + 14
-        let frameTop = doorTopY - 16
+        let frameLeft = doorLeftX - 16
+        let frameRight = doorRightX + 16
+        let frameTop = doorTopY - 18
         let frameBottom = doorBottomY + 4
 
         let tiers: [(depth: CGFloat, scale: CGFloat, glowRadius: CGFloat)] = [
@@ -1261,10 +1596,10 @@ struct SplashView: View {
         }
     }
 
-    // MARK: - Door Frame & Cedar Vault Doors
+    // MARK: - Iconic Detective-Conan-Style High-Clarity Carved Mahogany-Walnut Double Doors
 
     private func vaultDoorFrame(w: CGFloat, doorW: CGFloat, doorH: CGFloat, topY: CGFloat) -> some View {
-        let pillarW: CGFloat = 14
+        let pillarW: CGFloat = 16
         let leftX = (w - doorW) / 2 - pillarW / 2
         let rightX = (w + doorW) / 2 + pillarW / 2
         let midY = topY + doorH / 2
@@ -1273,86 +1608,178 @@ struct SplashView: View {
                 Rectangle()
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#20140D"), Color(hex: "#0E0906"), Color(hex: "#060403")],
+                            colors: [Color(hex: "#3D2517"), Color(hex: "#28170E"), Color(hex: "#140B07")],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
                     )
-                    .frame(width: pillarW, height: doorH + 18)
+                    .overlay(
+                        Rectangle()
+                            .stroke(Color(hex: "#9B6A42").opacity(0.42), lineWidth: 1.0)
+                    )
+                    .frame(width: pillarW, height: doorH + 20)
                     .position(x: px, y: midY)
             }
             Rectangle()
                 .fill(
                     LinearGradient(
-                        colors: [Color(hex: "#24160E"), Color(hex: "#0D0805")],
+                        colors: [Color(hex: "#462B1B"), Color(hex: "#24150D")],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
-                .frame(width: doorW + pillarW * 2 + 10, height: 16)
-                .position(x: w / 2, y: topY - 8)
+                .overlay(
+                    Rectangle()
+                        .stroke(Color(hex: "#9B6A42").opacity(0.45), lineWidth: 1.0)
+                )
+                .frame(width: doorW + pillarW * 2 + 12, height: 18)
+                .position(x: w / 2, y: topY - 9)
         }
     }
 
     private func vaultDoorLeaf(isLeft: Bool, width: CGFloat, height: CGFloat) -> some View {
         ZStack {
-            // Deep aged smoked-cedar wood (Yakisugi) with realistic lighting gradient
+            // Crisp, unmistakably readable Detective-Conan-style warm mahogany-walnut timber
             LinearGradient(
                 colors: isLeft
-                    ? [Color(hex: "#19100B"), Color(hex: "#24170F"), Color(hex: "#150D09")]
-                    : [Color(hex: "#150D09"), Color(hex: "#1E130D"), Color(hex: "#110B07")],
+                    ? [Color(hex: "#4D2F1E"), Color(hex: "#69422A"), Color(hex: "#452A1A")]
+                    : [Color(hex: "#452A1A"), Color(hex: "#613C26"), Color(hex: "#3B2315")],
                 startPoint: .leading,
                 endPoint: .trailing
             )
 
             Canvas { ctx, size in
-                let plankCount = 4
-                for i in 1..<plankCount {
-                    let x = size.width * CGFloat(i) / CGFloat(plankCount)
-                    var p = Path()
-                    p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
-                    ctx.stroke(p, with: .color(.black.opacity(0.62)), lineWidth: 1.4)
-                    var hl = Path()
-                    hl.move(to: CGPoint(x: x + 1.2, y: 0)); hl.addLine(to: CGPoint(x: x + 1.2, y: size.height))
-                    ctx.stroke(hl, with: .color(Color(hex: "#6E4A2C").opacity(0.16)), lineWidth: 0.8)
-                }
-
-                for g in 0..<22 {
+                // Subtle natural wood grain across the door leaf
+                for g in 0..<24 {
                     let gx = size.width * CGFloat((g * 37 + (isLeft ? 5 : 19)) % 100) / 100.0
                     var gp = Path()
                     gp.move(to: CGPoint(x: gx, y: 0))
                     gp.addCurve(
-                        to: CGPoint(x: gx + (g % 2 == 0 ? 3.5 : -3.5), y: size.height),
-                        control1: CGPoint(x: gx + 4, y: size.height * 0.33),
-                        control2: CGPoint(x: gx - 4, y: size.height * 0.66)
+                        to: CGPoint(x: gx + (g % 2 == 0 ? 3.2 : -3.2), y: size.height),
+                        control1: CGPoint(x: gx + 3.8, y: size.height * 0.33),
+                        control2: CGPoint(x: gx - 3.8, y: size.height * 0.66)
                     )
-                    ctx.stroke(gp, with: .color(.black.opacity(0.16)), lineWidth: 0.9)
+                    ctx.stroke(gp, with: .color(Color(hex: "#24130A").opacity(0.24)), lineWidth: 0.9)
                 }
 
-                let strapYs: [CGFloat] = [size.height * 0.14, size.height * 0.84]
-                let strapW = size.width * 0.44
-                let strapH: CGFloat = 15
+                // Vertical timber plank join lines
+                let plankCount = 3
+                for i in 1..<plankCount {
+                    let x = size.width * CGFloat(i) / CGFloat(plankCount)
+                    var p = Path()
+                    p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
+                    ctx.stroke(p, with: .color(Color(hex: "#1B0E07").opacity(0.55)), lineWidth: 1.2)
+                    var hl = Path()
+                    hl.move(to: CGPoint(x: x + 1.1, y: 0)); hl.addLine(to: CGPoint(x: x + 1.1, y: size.height))
+                    ctx.stroke(hl, with: .color(Color(hex: "#A8744B").opacity(0.28)), lineWidth: 0.8)
+                }
+
+                // Classic Detective Conan Carved Recessed Panels (Upper Tall Panel + Lower Panel)
+                let padX: CGFloat = 12.0
+                let upperPanel = CGRect(
+                    x: padX,
+                    y: size.height * 0.09,
+                    width: size.width - padX * 2,
+                    height: size.height * 0.44
+                )
+                let lowerPanel = CGRect(
+                    x: padX,
+                    y: size.height * 0.60,
+                    width: size.width - padX * 2,
+                    height: size.height * 0.29
+                )
+
+                for panel in [upperPanel, lowerPanel] {
+                    // Recessed dark wood panel interior
+                    ctx.fill(
+                        Path(roundedRect: panel, cornerRadius: 2.5),
+                        with: .linearGradient(
+                            Gradient(colors: [Color(hex: "#362013"), Color(hex: "#4C2E1C"), Color(hex: "#2F1B10")]),
+                            startPoint: CGPoint(x: panel.minX, y: panel.minY),
+                            endPoint: CGPoint(x: panel.maxX, y: panel.maxY)
+                        )
+                    )
+
+                    // Deep recessed shadow groove
+                    ctx.stroke(
+                        Path(roundedRect: panel, cornerRadius: 2.5),
+                        with: .color(Color(hex: "#140A05").opacity(0.88)),
+                        lineWidth: 2.6
+                    )
+
+                    // Crisp outer bevel highlight so every carved panel pops unmistakably!
+                    let outerBevel = panel.insetBy(dx: -2.2, dy: -2.2)
+                    ctx.stroke(
+                        Path(roundedRect: outerBevel, cornerRadius: 3.2),
+                        with: .color(Color(hex: "#B57F52").opacity(0.58)),
+                        lineWidth: 1.2
+                    )
+
+                    // Inner raised tablet frame (signature classic mystery-door detail)
+                    let innerTablet = panel.insetBy(dx: 6.0, dy: 6.5)
+                    ctx.stroke(
+                        Path(roundedRect: innerTablet, cornerRadius: 1.5),
+                        with: .color(Color(hex: "#9E6B42").opacity(0.46)),
+                        lineWidth: 1.0
+                    )
+                    ctx.stroke(
+                        Path(roundedRect: innerTablet.insetBy(dx: 1.2, dy: 1.2), cornerRadius: 1.2),
+                        with: .color(Color(hex: "#190D07").opacity(0.62)),
+                        lineWidth: 1.0
+                    )
+                }
+
+                // Heavy horizontal lock rail divider between upper & lower panels
+                let railY: CGFloat = size.height * 0.565
+                var railShadow = Path()
+                railShadow.move(to: CGPoint(x: 4, y: railY))
+                railShadow.addLine(to: CGPoint(x: size.width - 4, y: railY))
+                ctx.stroke(railShadow, with: .color(Color(hex: "#1A0E07").opacity(0.62)), lineWidth: 2.0)
+
+                // Dark wrought-iron hinge straps with bright metallic rim & studs
+                let strapYs: [CGFloat] = [size.height * 0.14, size.height * 0.85]
+                let strapW = size.width * 0.40
+                let strapH: CGFloat = 14
                 for sy in strapYs {
                     let sx = isLeft ? 0 : (size.width - strapW)
                     let rect = CGRect(x: sx, y: sy - strapH / 2, width: strapW, height: strapH)
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(Color(hex: "#0F0D0D")))
-                    ctx.stroke(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(Color(hex: "#4C3A2B").opacity(0.45)), lineWidth: 0.8)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(Color(hex: "#1A1513")))
+                    ctx.stroke(Path(roundedRect: rect, cornerRadius: 2.5), with: .color(Color(hex: "#9E7852").opacity(0.65)), lineWidth: 0.9)
                     for r in 0..<3 {
-                        let rx = sx + 8 + CGFloat(r) * (strapW - 18) / 2.0
-                        let dot = CGRect(x: rx - 1.8, y: sy - 1.8, width: 3.6, height: 3.6)
-                        ctx.fill(Path(ellipseIn: dot), with: .color(Color(hex: "#3A302A")))
+                        let rx = sx + 7 + CGFloat(r) * (strapW - 16) / 2.0
+                        let dot = CGRect(x: rx - 1.9, y: sy - 1.9, width: 3.8, height: 3.8)
+                        ctx.fill(Path(ellipseIn: dot), with: .color(Color(hex: "#B89362")))
                     }
                 }
 
-                let frameRect = CGRect(x: 0.5, y: 0.5, width: size.width - 1, height: size.height - 1)
-                ctx.stroke(Path(frameRect), with: .color(Color(hex: "#070504")), lineWidth: 2.2)
+                // Crisp center-seam bevel highlight so the two door leaves separate cleanly!
+                let seamX: CGFloat = isLeft ? (size.width - 1.6) : 1.6
+                var seamHL = Path()
+                seamHL.move(to: CGPoint(x: seamX, y: 2))
+                seamHL.addLine(to: CGPoint(x: seamX, y: size.height - 2))
+                ctx.stroke(seamHL, with: .color(Color(hex: "#C48D5C").opacity(0.55)), lineWidth: 1.2)
+
+                let frameRect = CGRect(x: 0.6, y: 0.6, width: size.width - 1.2, height: size.height - 1.2)
+                ctx.stroke(Path(frameRect), with: .color(Color(hex: "#140B06")), lineWidth: 2.2)
             }
+
+            // Warm overhead/lantern lighting wash so door wood color stays rich & clearly visible
+            RadialGradient(
+                colors: [
+                    Color(hex: "#FFC47A").opacity(0.18 * physics.flameFlicker),
+                    Color.clear
+                ],
+                center: UnitPoint(x: isLeft ? 0.62 : 0.38, y: 0.38),
+                startRadius: 8,
+                endRadius: width * 1.45
+            )
+            .allowsHitTesting(false)
 
             // Live moving warm vermilion-amber light cast by swinging Chōchin lantern onto left door
             if isLeft {
                 RadialGradient(
                     colors: [
-                        Color(hex: "#FF6A2B").opacity(0.32 * physics.flameFlicker),
+                        Color(hex: "#FF7235").opacity(0.32 * physics.flameFlicker),
                         Color(hex: "#D9661E").opacity(0.12 * physics.flameFlicker),
                         Color.clear
                     ],
@@ -1363,33 +1790,34 @@ struct SplashView: View {
                 .allowsHitTesting(false)
             }
 
+            // Prominent Antique Brass Ring Handles (Classic Conan Mystery Door Hardware!)
             let handleOffsetX: CGFloat = isLeft ? (width / 2 - 19) : -(width / 2 - 19)
             ZStack {
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: "#A87E3C"), Color(hex: "#543B19"), Color(hex: "#291C0B")],
+                            colors: [Color(hex: "#E6C273"), Color(hex: "#8F6528"), Color(hex: "#3D290E")],
                             startPoint: UnitPoint(x: 0.2 + physics.tiltX * 0.3, y: 0.1),
                             endPoint: UnitPoint(x: 0.8 + physics.tiltX * 0.3, y: 0.9)
                         )
                     )
-                    .frame(width: 25, height: 25)
-                    .overlay(Circle().stroke(Color(hex: "#D4AC63").opacity(0.45), lineWidth: 0.85))
-                    .shadow(color: .black.opacity(0.72), radius: 3, y: 2)
+                    .frame(width: 26, height: 26)
+                    .overlay(Circle().stroke(Color(hex: "#F5DC9B").opacity(0.68), lineWidth: 1.0))
+                    .shadow(color: .black.opacity(0.78), radius: 3.5, y: 2.5)
 
                 Circle()
                     .stroke(
                         LinearGradient(
-                            colors: [Color(hex: "#DFC27A"), Color(hex: "#6B4E21")],
+                            colors: [Color(hex: "#F7DF9C"), Color(hex: "#9E722E")],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 2.4
+                        lineWidth: 2.7
                     )
-                    .frame(width: 12.5, height: 12.5)
-                    .offset(y: 6)
+                    .frame(width: 13.5, height: 13.5)
+                    .offset(y: 6.5)
             }
-            .offset(x: handleOffsetX, y: 10)
+            .offset(x: handleOffsetX, y: 12)
         }
         .frame(width: width, height: height)
         .clipped()
@@ -1429,7 +1857,7 @@ struct SplashView: View {
                 ropePath.move(to: start)
                 ropePath.addQuadCurve(to: end, control: ctrl)
                 ctx.stroke(ropePath, with: .linearGradient(
-                    Gradient(colors: [Color(hex: "#4C381C"), Color(hex: "#9E7E46"), Color(hex: "#4C381C")]),
+                    Gradient(colors: [Color(hex: "#523D1E"), Color(hex: "#A8874C"), Color(hex: "#523D1E")]),
                     startPoint: CGPoint(x: 0, y: 10),
                     endPoint: CGPoint(x: size.width, y: 10)
                 ), style: StrokeStyle(lineWidth: 13.5, lineCap: .round))
@@ -1536,7 +1964,7 @@ struct SplashView: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [Color(hex: "#DFBC6E"), Color(hex: "#8B662A"), Color(hex: "#38260E")],
+                            colors: [Color(hex: "#E6C474"), Color(hex: "#8F6A2C"), Color(hex: "#38260E")],
                             center: UnitPoint(x: 0.36 + physics.tiltX * 0.25, y: 0.32),
                             startRadius: 2,
                             endRadius: 18
@@ -1598,29 +2026,33 @@ struct SplashView: View {
                 Text("蔵")
                     .font(.system(size: 21, weight: .bold, design: .serif))
                     .foregroundStyle(Color(hex: "#180A06").opacity(0.92))
-                    .shadow(color: Color(hex: "#FFD88A").opacity(0.35), radius: 2)
             }
-            .frame(width: 44, height: 56)
+            .frame(width: 44, height: 58)
 
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: "#100A08")).frame(width: 18, height: 5)
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: "#100A08")).frame(width: 18, height: 4.5)
+            Rectangle().fill(Color(hex: "#7A1F18")).frame(width: 2.2, height: 12)
         }
         .rotationEffect(.degrees(physics.lanternAngle), anchor: .top)
-        .position(x: x, y: topY + 44)
+        .position(x: x, y: topY + 51)
         .allowsHitTesting(false)
     }
 
-    private func spiritDustMotes(w: CGFloat, h: CGFloat, time: TimeInterval, draftBoost: Double) -> some View {
+    private func spiritDustMotes(w: CGFloat, h: CGFloat, time: Double, draftBoost: Double) -> some View {
         Canvas { ctx, size in
-            for i in 0..<20 {
-                let seed = Double(i) * 1.73
-                let baseX = (sin(seed * 3.1) * 0.40 + 0.5) * size.width
-                let driftX = sin(time * (0.45 + draftBoost * 0.40) + seed) * (14 + draftBoost * 15) + Double(physics.tiltX) * 18
-                let rawY = (1.0 - ((time * (0.025 + draftBoost * 0.020) + Double(i) * 0.056).truncatingRemainder(dividingBy: 1.0))) * size.height
-                let alpha = (sin(time * 1.4 + seed) * 0.5 + 0.5) * (0.36 + min(0.26, draftBoost * 0.20))
-                let r: CGFloat = (i % 3 == 0) ? 2.0 : 1.2
-                let rect = CGRect(x: baseX + driftX - r, y: rawY - r, width: r * 2, height: r * 2)
-                let isCoolCenter = abs(baseX - size.width * 0.5) < size.width * 0.16
-                let color = isCoolCenter ? Color(hex: "#A8B8D4") : Color(hex: "#F5C67E")
+            let count = 20
+            for i in 0..<count {
+                let seed = Double(i) * 1.91 + 0.4
+                let speed = 0.045 + Double(i % 5) * 0.015 + draftBoost * 0.03
+                let rawY = (time * speed + seed).truncatingRemainder(dividingBy: 1.0)
+                let y = size.height * (1.0 - CGFloat(rawY))
+                let baseX = size.width * CGFloat(((i * 37) % 86 + 7)) / 100.0
+                let sway = CGFloat(sin(time * (0.8 + Double(i % 3) * 0.35) + seed) * (12.0 + draftBoost * 10.0))
+                let x = baseX + sway
+                let r = CGFloat(1.0 + Double(i % 3) * 0.6)
+                let alpha = sin(rawY * Double.pi) * (0.28 + Double(i % 4) * 0.08)
+                let rect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
+                let isCenter = abs(baseX - size.width * 0.5) < size.width * 0.24
+                let color = isCenter ? Color(hex: "#B98BFF") : Color(hex: "#F5C47A")
                 ctx.fill(Path(ellipseIn: rect), with: .color(color.opacity(alpha)))
             }
         }

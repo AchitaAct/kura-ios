@@ -158,6 +158,16 @@ struct SplitIncomeSheet: View {
                     newPocketId = store.state.pockets.first?.id ?? ""
                 }
             }
+            .alert(
+                store.isThai ? "ยืนยันลบสูตรแบ่งเงินนี้?" : "Delete Split Rule?",
+                isPresented: Binding(get: { pendingDeleteRuleId != nil }, set: { if !$0 { pendingDeleteRuleId = nil } })
+            ) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteRuleId = nil }
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let rid = pendingDeleteRuleId { store.deleteSplitRule(id: rid) }
+                    pendingDeleteRuleId = nil
+                }
+            }
         }
     }
 }

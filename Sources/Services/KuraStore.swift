@@ -88,6 +88,7 @@ final class KuraStore: ObservableObject {
     @Published var syncToastMessage: String = ""
     private var syncToastTask: Task<Void, Never>? = nil
     @Published var hasHydratedFromCloud: Bool = false
+    private var hasPendingIntentionalDeletion: Bool = false
     @Published var availableAppUpdateVersion: String? = nil
 
     /// Lossless backup of the full remote JSON object so pushing never drops extra v3/v4 fields.
@@ -244,15 +245,17 @@ final class KuraStore: ObservableObject {
         if hasCloudSync {
             await pullFromGoogleSheet(timeout: 14)
         } else if hasFirebaseCloudSync, let session = firebaseSession {
-            if let (_, doc) = try? await fetchCloudDocWithRefresh(session),
-               let remoteJSON = doc?.kuraStateJSON, !remoteJSON.isEmpty,
-               let data = remoteJSON.data(using: .utf8),
-               let decodedState = try? JSONDecoder().decode(KuraLocalState.self, from: data),
-               self.state.txs.isEmpty {
-                self.state = decodedState
-                self.saveLocal()
+            if let (refreshed, doc) = try? await fetchCloudDocWithRefresh(session) {
+                self.firebaseSession = refreshed
+                if let remoteJSON = doc?.kuraStateJSON, !remoteJSON.isEmpty,
+                   let data = remoteJSON.data(using: .utf8),
+                   let decodedState = try? JSONDecoder().decode(KuraLocalState.self, from: data),
+                   self.state.txs.isEmpty {
+                    self.state = decodedState
+                    self.saveLocal()
+                }
+                showSyncToast(isThai ? "ซิงก์ข้อมูลคลาวด์สำเร็จ ✓" : "Cloud synced ✓")
             }
-            showSyncToast(isThai ? "ซิงก์ข้อมูลคลาวด์สำเร็จ ✓" : "Cloud synced ✓")
         }
         _ = await updateTask
     }
@@ -424,9 +427,7 @@ final class KuraStore: ObservableObject {
                 sheetSyncEnabled: sheetSyncEnabled,
                 stateJSON: encodedJSON
             )
-            let tf = DateFormatter()
-            tf.dateFormat = "HH:mm"
-            let nowStr = tf.string(from: Date())
+            let nowStr = KuraDateHelper.currentTimeHHmm()
             cloudAccountSyncStatus = isThai ? "ซิงก์ขึ้นคลาวด์แล้ว · \(nowStr)" : "Synced to Cloud · \(nowStr)"
         } catch {
             do {
@@ -440,9 +441,7 @@ final class KuraStore: ObservableObject {
                     sheetSyncEnabled: sheetSyncEnabled,
                     stateJSON: encodedJSON
                 )
-                let tf = DateFormatter()
-                tf.dateFormat = "HH:mm"
-                let nowStr = tf.string(from: Date())
+                let nowStr = KuraDateHelper.currentTimeHHmm()
                 cloudAccountSyncStatus = isThai ? "ซิงก์ขึ้นคลาวด์แล้ว · \(nowStr)" : "Synced to Cloud · \(nowStr)"
             } catch {
                 cloudAccountSyncStatus = isThai
@@ -565,8 +564,10 @@ final class KuraStore: ObservableObject {
 
     func budgetSpent(for budget: KuraBudget) -> Double {
         let cycle = (budget.cycle ?? "monthly").lowercased()
-        let cal = Calendar(identifier: .gregorian)
+        var cal = Calendar(identifier: .gregorian)
+        cal.firstWeekday = 2 // Monday start
         let now = Date()
+        let todayISO = KuraDateHelper.isoString(from: now)
         let currentMonth = KuraDateHelper.currentMonthKey()
         let startOfWeek = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
         let weekStartISO = KuraDateHelper.isoString(from: startOfWeek)
@@ -577,7 +578,7 @@ final class KuraStore: ObservableObject {
         let matched = state.txs.filter { tx in
             guard tx.type == "expense" else { return false }
             if cycle.contains("week") || cycle.contains("สัปดาห์") {
-                guard tx.date >= weekStartISO else { return false }
+                guard tx.date >= weekStartISO && tx.date <= todayISO else { return false }
             } else {
                 guard KuraDateHelper.monthKey(from: tx.date) == currentMonth else { return false }
             }
@@ -591,7 +592,7 @@ final class KuraStore: ObservableObject {
             return hay.contains(nameKey)
         }
         let computed = matched.reduce(0) { $0 + $1.amount }
-        if computed > 0 { return computed }
+        if !state.txs.isEmpty { return computed }
         return budget.spent ?? 0
     }
 
@@ -930,9 +931,15 @@ final class KuraStore: ObservableObject {
             case "income":
                 state.pockets[idx].balance += tx.amount * multiplier
             case "transfer":
-                state.pockets[idx].balance -= tx.amount * multiplier
-                if let toId = tx.toPocketId, let toIdx = state.pockets.firstIndex(where: { $0.id == toId }) {
-                    state.pockets[toIdx].balance += tx.amount * multiplier
+                if let toId = tx.toPocketId, !toId.isEmpty {
+                    state.pockets[idx].balance -= tx.amount * multiplier
+                    if let toIdx = state.pockets.firstIndex(where: { $0.id == toId }) {
+                        state.pockets[toIdx].balance += tx.amount * multiplier
+                    }
+                } else if let signed = tx.signedAmount {
+                    state.pockets[idx].balance += signed * multiplier
+                } else {
+                    state.pockets[idx].balance -= tx.amount * multiplier
                 }
             default:
                 break
@@ -944,8 +951,6 @@ final class KuraStore: ObservableObject {
         guard amount > 0 else { return }
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let timeFmt = DateFormatter()
-        timeFmt.dateFormat = "HH:mm"
         let tx = KuraTransaction(
             id: "t_" + String(Int(Date().timeIntervalSince1970 * 1000)) + "_" + String(Int.random(in: 100...999)),
             date: KuraDateHelper.isoString(from: date),
@@ -955,7 +960,7 @@ final class KuraStore: ObservableObject {
             pocketId: pocketId,
             toPocketId: type == .transfer ? toPocketId : nil,
             note: (cleanNote?.isEmpty ?? true) ? nil : cleanNote,
-            time: timeFmt.string(from: Date())
+            time: KuraDateHelper.currentTimeHHmm()
         )
         state.txs.insert(tx, at: 0)
         applyBalanceImpact(tx: tx, multiplier: 1.0)
@@ -969,6 +974,9 @@ final class KuraStore: ObservableObject {
 
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keptSigned: Double? = (type == .transfer && (toPocketId?.isEmpty ?? true) && oldTx.signedAmount != nil)
+            ? ((oldTx.signedAmount ?? 0) >= 0 ? amount : -amount)
+            : nil
         let updated = KuraTransaction(
             id: oldTx.id,
             date: KuraDateHelper.isoString(from: date),
@@ -978,7 +986,10 @@ final class KuraStore: ObservableObject {
             pocketId: pocketId,
             toPocketId: type == .transfer ? toPocketId : nil,
             note: (cleanNote?.isEmpty ?? true) ? nil : cleanNote,
-            time: oldTx.time
+            time: oldTx.time,
+            sheetRow: oldTx.sheetRow,
+            sheetPocket: oldTx.pocketId == pocketId ? oldTx.sheetPocket : nil,
+            signedAmount: keptSigned
         )
         state.txs[idx] = updated
         applyBalanceImpact(tx: updated, multiplier: 1.0)
@@ -989,6 +1000,7 @@ final class KuraStore: ObservableObject {
         guard let idx = state.txs.firstIndex(where: { $0.id == id }) else { return }
         let tx = state.txs.remove(at: idx)
         applyBalanceImpact(tx: tx, multiplier: -1.0)
+        hasPendingIntentionalDeletion = true
         lastDeletedTx = tx
         undoMessage = isThai ? "ลบ \"\(tx.title)\" แล้ว" : "Deleted \"\(tx.title)\""
         undoClearTask?.cancel()
@@ -1057,6 +1069,12 @@ final class KuraStore: ObservableObject {
 
     func deletePocket(id: String) {
         state.pockets.removeAll { $0.id == id }
+        state.splitRules.removeAll { $0.pocketId == id }
+        state.presets.removeAll { $0.pocketId == id }
+        if safeToSpendConfig.selectedPocketIds.contains(id) {
+            safeToSpendConfig.selectedPocketIds.removeAll { $0 == id }
+        }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1113,11 +1131,13 @@ final class KuraStore: ObservableObject {
 
     func executeSplitIncome(totalAmount: Double, sourceTitle: String, date: Date = Date()) {
         guard totalAmount > 0, !state.splitRules.isEmpty else { return }
+        let validPocketIds = Set(state.pockets.map { $0.id })
         let titleBase = sourceTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefix = titleBase.isEmpty ? (isThai ? "แบ่งรายรับ" : "Split Income") : titleBase
+        let nowTime = KuraDateHelper.currentTimeHHmm()
         var remaining = totalAmount
 
-        for rule in state.splitRules where rule.mode == "fixed" {
+        for rule in state.splitRules where rule.mode == "fixed" && validPocketIds.contains(rule.pocketId) {
             let amt = min(remaining, max(0, rule.value))
             guard amt > 0 else { continue }
             remaining -= amt
@@ -1128,13 +1148,14 @@ final class KuraStore: ObservableObject {
                 amount: amt,
                 type: KuraTxType.income.rawValue,
                 pocketId: rule.pocketId,
-                note: "Split"
+                note: "Split",
+                time: nowTime
             )
             state.txs.insert(tx, at: 0)
             applyBalanceImpact(tx: tx, multiplier: 1.0)
         }
 
-        for rule in state.splitRules where rule.mode != "fixed" {
+        for rule in state.splitRules where rule.mode != "fixed" && validPocketIds.contains(rule.pocketId) {
             let computed = (totalAmount * rule.value / 100.0)
             let amt = min(remaining, max(0, (computed * 100).rounded() / 100))
             guard amt > 0 else { continue }
@@ -1146,7 +1167,8 @@ final class KuraStore: ObservableObject {
                 amount: amt,
                 type: KuraTxType.income.rawValue,
                 pocketId: rule.pocketId,
-                note: "Split (\(Int(rule.value))%)"
+                note: "Split (\(Int(rule.value))%)",
+                time: nowTime
             )
             state.txs.insert(tx, at: 0)
             applyBalanceImpact(tx: tx, multiplier: 1.0)
@@ -1282,8 +1304,8 @@ final class KuraStore: ObservableObject {
                 sellPrice: nil,
                 category: item.category,
                 note: item.note,
-                paymentStatus: "paid",
-                deliveryStatus: "delivered"
+                paymentStatus: isThai ? "จ่ายแล้ว" : "Paid",
+                deliveryStatus: isThai ? "ได้รับแล้ว" : "Delivered"
             )
             state.purchaseHistory.insert(hist, at: 0)
         }
@@ -1311,42 +1333,44 @@ final class KuraStore: ObservableObject {
         persistAndMaybePush()
     }
 
-    func addPurchaseHistory(name: String, price: Double, sellPrice: Double? = nil, date: Date = Date(), category: String? = nil, note: String? = nil, paymentStatus: String? = nil, deliveryStatus: String? = nil) {
+    func addPurchaseHistory(name: String, price: Double, sellPrice: Double? = nil, date: Date? = Date(), category: String? = nil, note: String? = nil, paymentStatus: String? = nil, deliveryStatus: String? = nil) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, price >= 0 else { return }
         let cleanSell = (sellPrice ?? 0) > 0 ? sellPrice : nil
+        let dateStr = date.map { KuraDateHelper.isoString(from: $0) } ?? ""
         let item = KuraPurchaseHistory(
             id: "ph_" + String(Int(Date().timeIntervalSince1970 * 1000)),
-            date: KuraDateHelper.isoString(from: date),
+            date: dateStr,
             name: clean,
             price: price,
             sellPrice: cleanSell,
             category: (category?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : category,
             note: (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note,
-            paymentStatus: paymentStatus,
-            deliveryStatus: deliveryStatus
+            paymentStatus: (paymentStatus?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : paymentStatus,
+            deliveryStatus: (deliveryStatus?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : deliveryStatus
         )
         state.purchaseHistory.insert(item, at: 0)
         persistAndMaybePush()
     }
 
-    func updatePurchaseHistory(id: String, name: String, price: Double, sellPrice: Double? = nil, date: Date, category: String?, note: String?, paymentStatus: String? = nil, deliveryStatus: String? = nil) {
+    func updatePurchaseHistory(id: String, name: String, price: Double, sellPrice: Double? = nil, date: Date?, category: String?, note: String?, paymentStatus: String? = nil, deliveryStatus: String? = nil) {
         guard let idx = state.purchaseHistory.firstIndex(where: { $0.id == id }) else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         state.purchaseHistory[idx].name = clean
         state.purchaseHistory[idx].price = max(0, price)
         state.purchaseHistory[idx].sellPrice = (sellPrice ?? 0) > 0 ? sellPrice : nil
-        state.purchaseHistory[idx].date = KuraDateHelper.isoString(from: date)
+        state.purchaseHistory[idx].date = date.map { KuraDateHelper.isoString(from: $0) } ?? ""
         state.purchaseHistory[idx].category = (category?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : category
         state.purchaseHistory[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
-        if let paymentStatus { state.purchaseHistory[idx].paymentStatus = paymentStatus }
-        if let deliveryStatus { state.purchaseHistory[idx].deliveryStatus = deliveryStatus }
+        state.purchaseHistory[idx].paymentStatus = (paymentStatus?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : paymentStatus
+        state.purchaseHistory[idx].deliveryStatus = (deliveryStatus?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : deliveryStatus
         persistAndMaybePush()
     }
 
     func deletePurchaseHistory(id: String) {
         state.purchaseHistory.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         persistAndMaybePush()
     }
 
@@ -1558,6 +1582,7 @@ final class KuraStore: ObservableObject {
                 createLocalBackupSnapshot(reason: isThai ? "ก่อนซิงก์จาก Sheet" : "Pre-Sheet Pull")
                 self.state = mergedState
                 self.hasHydratedFromCloud = true
+                self.hasPendingIntentionalDeletion = false
                 saveLocal()
                 refreshBillNotificationsIfEnabled()
                 lastSyncMessage = isThai ? "ดึงข้อมูลจาก Google Sheet สำเร็จ (\(decoded.pockets.count) กระเป๋า, \(decoded.txs.count) รายการ)" : "Pulled from Sheet (\(decoded.pockets.count) pockets, \(decoded.txs.count) txs)"
@@ -1607,11 +1632,12 @@ final class KuraStore: ObservableObject {
             }
             rawCloudState = merged
 
-            // Always pass force = false so Code.gs stale-client protection guards Sheet rows.
+            // Pass force = true only when the user intentionally deleted records locally (guarded by Sanity Check above).
+            let allowForce = hasPendingIntentionalDeletion
             let payload: [String: Any] = [
                 "action": "saveFullState",
                 "pin": gasPIN,
-                "args": [merged, false]
+                "args": [merged, allowForce]
             ]
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
@@ -1626,6 +1652,7 @@ final class KuraStore: ObservableObject {
                 await pullFromGoogleSheet()
                 return
             }
+            hasPendingIntentionalDeletion = false
             lastSyncMessage = isThai ? "บันทึกขึ้น Google Sheet แล้ว" : "Saved to Google Sheet"
             showSyncToast(isThai ? "บันทึกขึ้น Google Sheet สำเร็จ ✓" : "Saved to Sheet ✓")
         } catch {

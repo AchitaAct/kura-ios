@@ -1515,6 +1515,20 @@ struct QuickPresetManagerSheet: View {
                     .environmentObject(store)
                     .presentationDetents([.large])
             }
+            .alert(
+                store.isThai ? "ยืนยันลบปุ่มลัดนี้?" : "Delete Quick Preset?",
+                isPresented: Binding(get: { pendingDeletePreset != nil }, set: { if !$0 { pendingDeletePreset = nil } })
+            ) {
+                Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeletePreset = nil }
+                Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                    if let pr = pendingDeletePreset { store.deletePreset(id: pr.id) }
+                    pendingDeletePreset = nil
+                }
+            } message: {
+                if let pr = pendingDeletePreset {
+                    Text(store.isThai ? "ต้องการลบปุ่มลัด \"\(pr.label)\" ใช่หรือไม่?" : "Delete preset \"\(pr.label)\"?")
+                }
+            }
         }
     }
 }
@@ -1574,7 +1588,7 @@ struct QuickPresetEditorForm: View {
             .onAppear {
                 if let editing {
                     label = editing.label
-                    amountText = String(format: "%.0f", editing.amount)
+                    amountText = editing.amount.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", editing.amount) : String(format: "%.2f", editing.amount)
                     type = KuraTxType(rawValue: editing.type) ?? .expense
                     pocketId = editing.pocketId
                 } else {

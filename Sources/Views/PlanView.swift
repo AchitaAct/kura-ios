@@ -652,8 +652,12 @@ struct PlanView: View {
     // MARK: - 3. Purchase History Section
 
     private var historySection: some View {
-        let totalBuy = store.state.purchaseHistory.reduce(0) { $0 + $1.price }
-        let totalSell = store.state.purchaseHistory.reduce(0) { $0 + ($1.sellPrice ?? 0) }
+        let validHistory = store.state.purchaseHistory.filter { item in
+            let nm = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !nm.isEmpty && !nm.contains("รวมทั้งหมด") && !nm.contains("grand total")
+        }
+        let totalBuy = validHistory.reduce(0) { $0 + $1.price }
+        let totalSell = validHistory.reduce(0) { $0 + ($1.sellPrice ?? 0) }
         let netCost = totalBuy - totalSell
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -663,10 +667,13 @@ struct PlanView: View {
                 historyKPI(title: store.isThai ? "ต้นทุนสุทธิ" : "Net", val: netCost, color: store.accentColor)
             }
 
-            let sortedHistory = store.state.purchaseHistory.sorted { a, b in
-                if a.date != b.date { return a.date > b.date }
-                return a.id > b.id
-            }
+            let sortedHistory = validHistory.enumerated().sorted { a, b in
+                let da = a.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
+                let db = b.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
+                if da.isEmpty != db.isEmpty { return !da.isEmpty }
+                if da != db { return da > db }
+                return a.offset < b.offset
+            }.map { $0.element }
             if sortedHistory.isEmpty {
                 emptyPlanCard(store.isThai ? "ยังไม่มีประวัติการซื้อ-ขาย" : "No purchase history yet")
             } else {
@@ -1241,11 +1248,32 @@ struct PurchaseHistoryEditorSheet: View {
     @State private var name: String = ""
     @State private var priceText: String = ""
     @State private var sellPriceText: String = ""
+    @State private var hasDate: Bool = true
     @State private var date: Date = Date()
     @State private var category: String = ""
     @State private var paymentStatus: String = ""
     @State private var deliveryStatus: String = ""
     @State private var note: String = ""
+
+    private func normalizedPaymentTag(_ raw: String?) -> String {
+        let low = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch low {
+        case "paid", "จ่ายแล้ว", "จ่ายครบแล้ว": return store.isThai ? "จ่ายแล้ว" : "Paid"
+        case "deposit", "มัดจำ": return store.isThai ? "มัดจำ" : "Deposit"
+        case "unpaid", "ค้างจ่าย": return store.isThai ? "ค้างจ่าย" : "Unpaid"
+        default: return raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+    }
+
+    private func normalizedDeliveryTag(_ raw: String?) -> String {
+        let low = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch low {
+        case "delivered", "ได้รับแล้ว": return store.isThai ? "ได้รับแล้ว" : "Delivered"
+        case "shipping", "กำลังส่ง": return store.isThai ? "กำลังส่ง" : "Shipping"
+        case "pre-order", "preorder", "พรีออเดอร์": return store.isThai ? "พรีออเดอร์" : "Pre-order"
+        default: return raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -1255,8 +1283,11 @@ struct PurchaseHistoryEditorSheet: View {
                     .keyboardType(.decimalPad)
                 TextField(store.isThai ? "ราคาขายต่อ (ถ้าขายแล้ว)" : "Sell price (optional)", text: $sellPriceText)
                     .keyboardType(.decimalPad)
-                DatePicker(store.isThai ? "วันที่ซื้อ" : "Date", selection: $date, displayedComponents: .date)
-                    .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                Toggle(store.isThai ? "ระบุวันที่ซื้อ" : "Specify Purchase Date", isOn: $hasDate)
+                if hasDate {
+                    DatePicker(store.isThai ? "วันที่ซื้อ" : "Date", selection: $date, displayedComponents: .date)
+                        .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
+                }
                 TextField(store.isThai ? "หมวดหมู่" : "Category", text: $category)
                 Picker(store.isThai ? "สถานะการจ่ายเงิน" : "Payment Status", selection: $paymentStatus) {
                     Text("-").tag("")
@@ -1284,10 +1315,11 @@ struct PurchaseHistoryEditorSheet: View {
                         let sp = Double(sellPriceText.replacingOccurrences(of: ",", with: ""))
                         let pay = paymentStatus.isEmpty ? nil : paymentStatus
                         let del = deliveryStatus.isEmpty ? nil : deliveryStatus
+                        let chosenDate: Date? = hasDate ? date : nil
                         if let editing {
-                            store.updatePurchaseHistory(id: editing.id, name: name, price: p, sellPrice: sp, date: date, category: category, note: note, paymentStatus: pay, deliveryStatus: del)
+                            store.updatePurchaseHistory(id: editing.id, name: name, price: p, sellPrice: sp, date: chosenDate, category: category, note: note, paymentStatus: pay, deliveryStatus: del)
                         } else {
-                            store.addPurchaseHistory(name: name, price: p, sellPrice: sp, date: date, category: category, note: note, paymentStatus: pay, deliveryStatus: del)
+                            store.addPurchaseHistory(name: name, price: p, sellPrice: sp, date: chosenDate, category: category, note: note, paymentStatus: pay, deliveryStatus: del)
                         }
                         dismiss()
                     }
@@ -1298,12 +1330,22 @@ struct PurchaseHistoryEditorSheet: View {
             .onAppear {
                 if let editing {
                     name = editing.name
-                    priceText = String(format: "%.0f", editing.price)
-                    sellPriceText = (editing.sellPrice ?? 0) > 0 ? String(format: "%.0f", editing.sellPrice ?? 0) : ""
-                    date = KuraDateHelper.date(from: editing.date)
+                    priceText = editing.price.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", editing.price) : String(format: "%.2f", editing.price)
+                    if let sp = editing.sellPrice, sp > 0 {
+                        sellPriceText = sp.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", sp) : String(format: "%.2f", sp)
+                    } else {
+                        sellPriceText = ""
+                    }
+                    if let parsed = KuraDateHelper.parsedDate(from: editing.date) {
+                        hasDate = true
+                        date = parsed
+                    } else {
+                        hasDate = false
+                        date = Date()
+                    }
                     category = editing.category ?? ""
-                    paymentStatus = editing.paymentStatus ?? ""
-                    deliveryStatus = editing.deliveryStatus ?? ""
+                    paymentStatus = normalizedPaymentTag(editing.paymentStatus)
+                    deliveryStatus = normalizedDeliveryTag(editing.deliveryStatus)
                     note = editing.note ?? ""
                 }
             }

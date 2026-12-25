@@ -12,6 +12,7 @@ struct PocketDetailSheet: View {
     @State private var pendingDeleteTx: KuraTransaction? = nil
     @State private var showDeleteConfirm: Bool = false
     @State private var showHistoryList: Bool = true
+    @State private var showAllHistory: Bool = false
 
     private var pocket: KuraPocket? {
         store.pocket(for: pocketId)
@@ -177,8 +178,9 @@ struct PocketDetailSheet: View {
                                         .frame(maxWidth: .infinity)
                                         .kuraCardGlass(cornerRadius: 20)
                                 } else {
+                                    let displayedTxs = showAllHistory ? pocketTxs : Array(pocketTxs.prefix(40))
                                     VStack(spacing: 0) {
-                                        ForEach(Array(pocketTxs.prefix(40).enumerated()), id: \.element.id) { idx, tx in
+                                        ForEach(Array(displayedTxs.enumerated()), id: \.element.id) { idx, tx in
                                             HStack(spacing: 10) {
                                                 Button {
                                                     editingTx = tx
@@ -203,7 +205,14 @@ struct PocketDetailSheet: View {
                                                                 .lineLimit(1)
                                                         }
                                                         Spacer(minLength: 4)
-                                                        Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                        let txPrefix: String = {
+                                                            if tx.type == "income" { return "+" }
+                                                            if tx.type == "expense" { return "-" }
+                                                            if tx.toPocketId == pocketId { return "+" }
+                                                            if let signed = tx.signedAmount, tx.toPocketId == nil { return signed >= 0 ? "+" : "-" }
+                                                            return "-"
+                                                        }()
+                                                        Text(txPrefix + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
                                                             .font(store.appFont(size: 14, weight: .semibold))
                                                             .monospacedDigit()
                                                             .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
@@ -235,9 +244,22 @@ struct PocketDetailSheet: View {
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 10)
 
-                                            if idx < min(40, pocketTxs.count) - 1 {
+                                            if idx < displayedTxs.count - 1 {
                                                 Divider().padding(.leading, 54)
                                             }
+                                        }
+                                        if !showAllHistory && pocketTxs.count > 40 {
+                                            Divider()
+                                            Button {
+                                                withAnimation(.easeInOut(duration: 0.2)) { showAllHistory = true }
+                                            } label: {
+                                                Text(store.isThai ? "ดูทั้งหมด (\(pocketTxs.count) รายการ)" : "Show All (\(pocketTxs.count))")
+                                                    .font(store.appFont(size: 13, weight: .semibold))
+                                                    .foregroundStyle(store.accentColor)
+                                                    .frame(maxWidth: .infinity)
+                                                    .padding(.vertical, 11)
+                                            }
+                                            .buttonStyle(.plain)
                                         }
                                     }
                                     .kuraCardGlass(cornerRadius: 20)

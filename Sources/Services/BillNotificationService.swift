@@ -14,8 +14,9 @@ enum BillNotificationService {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
 
-        for bill in bills where !bill.isYearly {
-            let reminderDay = max(1, bill.dueDay - 1)
+        let curMonth = KuraDateHelper.currentMonthKey()
+        for bill in bills where !bill.isYearly && bill.lastPaidMonth != curMonth {
+            let reminderDay = min(28, max(1, bill.dueDay - 1))
             var dc = DateComponents()
             dc.day = reminderDay
             dc.hour = 9

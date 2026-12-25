@@ -19,10 +19,7 @@ struct CalendarOverviewSection: View {
     private var isViewingToday: Bool { displayMonthKey == todayMonthKey && selectedDay == todayDay }
 
     private var monthDate: Date {
-        let f = DateFormatter()
-        f.calendar = cal
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: displayMonthKey + "-01") ?? Date()
+        KuraDateHelper.date(from: displayMonthKey + "-01")
     }
 
     private var daysInMonth: Int {
@@ -47,8 +44,10 @@ struct CalendarOverviewSection: View {
 
     private var monthlyBillsByDay: [Int: [KuraBill]] {
         var dict: [Int: [KuraBill]] = [:]
+        let maxDay = daysInMonth
         for bill in store.state.bills where !bill.isYearly {
-            dict[bill.dueDay, default: []].append(bill)
+            let clamped = min(maxDay, max(1, bill.dueDay))
+            dict[clamped, default: []].append(bill)
         }
         return dict
     }
@@ -113,7 +112,7 @@ struct CalendarOverviewSection: View {
             // Weekday header + Days Grid
             let headers = store.isThai ? weekdaysTH : weekdaysEN
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
-                ForEach(headers, id: \.self) { wd in
+                ForEach(Array(headers.enumerated()), id: \.offset) { _, wd in
                     Text(wd)
                         .font(store.appFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -266,6 +265,9 @@ struct CalendarOverviewSection: View {
         .onChange(of: monthKey) { _, newVal in
             if let newVal, !newVal.isEmpty {
                 displayMonthKey = newVal
+                if selectedDay > daysInMonth {
+                    selectedDay = daysInMonth
+                }
             }
         }
     }

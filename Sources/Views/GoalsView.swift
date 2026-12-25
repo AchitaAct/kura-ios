@@ -53,12 +53,18 @@ struct GoalsView: View {
     // MARK: - Portfolio Helpers (Option C Pure DCA)
 
     private var filteredPortfolio: [KuraPortfolioItem] {
-        let sorted = store.state.portfolio.sorted { $0.date > $1.date }
+        let sorted = store.state.portfolio.enumerated().sorted { a, b in
+            let da = a.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
+            let db = b.element.date.trimmingCharacters(in: .whitespacesAndNewlines)
+            if da.isEmpty != db.isEmpty { return !da.isEmpty }
+            if da != db { return da > db }
+            return a.offset < b.offset
+        }.map { $0.element }
         if portfolioRange == "all" { return sorted }
         let months = portfolioRange == "3m" ? -3 : -12
         let cutoffDate = Calendar(identifier: .gregorian).date(byAdding: .month, value: months, to: Date()) ?? Date()
         let cutoffISO = KuraDateHelper.isoString(from: cutoffDate)
-        return sorted.filter { $0.date >= cutoffISO }
+        return sorted.filter { !$0.date.isEmpty && $0.date >= cutoffISO }
     }
 
     private var totalDCACost: Double {
@@ -88,11 +94,18 @@ struct GoalsView: View {
     }
 
     private var cumulativePoints: [CumulativePoint] {
-        let asc = filteredPortfolio.sorted { $0.date < $1.date }
+        var byDay: [String: Double] = [:]
+        for item in filteredPortfolio {
+            let d = String(item.date.trimmingCharacters(in: .whitespacesAndNewlines).prefix(10))
+            guard KuraDateHelper.parsedDate(from: d) != nil else { continue }
+            byDay[d, default: 0] += item.cost
+        }
+        let sortedDays = byDay.keys.sorted()
         var running = 0.0
-        return asc.map { item in
-            running += item.cost
-            return CumulativePoint(id: item.id, date: KuraDateHelper.date(from: item.date), cumulative: running)
+        return sortedDays.compactMap { dayISO in
+            guard let dt = KuraDateHelper.parsedDate(from: dayISO) else { return nil }
+            running += byDay[dayISO] ?? 0
+            return CumulativePoint(id: dayISO, date: dt, cumulative: running)
         }
     }
 
@@ -937,7 +950,8 @@ struct UnifiedGoalBudgetEditorSheet: View {
                     targetText = String(format: "%.0f", b.limit)
                     linkToPocket = false
                     mode = "budget"
-                    cycle = (b.cycle ?? "monthly").lowercased().contains("week") ? "weekly" : "monthly"
+                    let cLow = (b.cycle ?? "monthly").lowercased()
+                    cycle = (cLow.contains("week") || cLow.contains("สัปดาห์")) ? "weekly" : "monthly"
                     keywordsText = (b.keywords ?? []).joined(separator: ", ")
                     colorHex = b.color ?? "#EA580C"
                 }

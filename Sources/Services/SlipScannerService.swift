@@ -17,23 +17,20 @@ enum SlipScannerService {
             return SlipScanResult(amount: nil, date: nil, title: nil, rawText: "")
         }
 
-        let lines: [String] = await withCheckedContinuation { continuation in
+        let lines: [String] = await Task.detached(priority: .userInitiated) {
+            var recognized: [String] = []
             let request = VNRecognizeTextRequest { req, _ in
                 let observations = (req.results as? [VNRecognizedTextObservation]) ?? []
-                let recognized = observations.compactMap { $0.topCandidates(1).first?.string }
-                continuation.resume(returning: recognized)
+                recognized = observations.compactMap { $0.topCandidates(1).first?.string }
             }
             request.recognitionLanguages = ["th-TH", "en-US"]
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
 
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                continuation.resume(returning: [])
-            }
-        }
+            try? handler.perform([request])
+            return recognized
+        }.value
 
         return parseThaiBankSlip(lines: lines)
     }
@@ -150,6 +147,7 @@ enum SlipScannerService {
                     let yearStr = suffix.components(separatedBy: CharacterSet.decimalDigits.inverted).first(where: { !$0.isEmpty }) ?? ""
                     if let d = Int(dayStr), (1...31).contains(d), var y = Int(yearStr) {
                         if y < 100 { y += 2000 }
+                        if y > 2400 { y -= 543 }
                         if (2020...2035).contains(y) {
                             return cal.date(from: DateComponents(year: y, month: m, day: d))
                         }

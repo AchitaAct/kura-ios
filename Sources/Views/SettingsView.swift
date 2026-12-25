@@ -173,7 +173,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.8.1 (Build 18)")
+                            Text("Kura Native iOS v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.8.6") (Build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "23"))")
                                 .font(store.appFont(size: 14, weight: .bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
                                 .font(store.appFont(size: 11, weight: .regular))
@@ -872,8 +872,9 @@ struct SettingsView: View {
                         }
                     }
                     .onDelete { offsets in
-                        for idx in offsets {
-                            store.deleteLocalBackup(store.localBackups[idx])
+                        let targets = offsets.compactMap { $0 < store.localBackups.count ? store.localBackups[$0] : nil }
+                        for meta in targets {
+                            store.deleteLocalBackup(meta)
                         }
                     }
                 }

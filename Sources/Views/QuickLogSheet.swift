@@ -292,7 +292,7 @@ struct QuickLogSheet: View {
                         }
                     }
                     .fontWeight(.bold)
-                    .disabled(parsedAmount <= 0 || pocketId.isEmpty)
+                    .disabled(parsedAmount <= 0 || pocketId.isEmpty || (txType == .transfer && (toPocketId.isEmpty || toPocketId == pocketId)))
                 }
             }
             .alert(store.isThai ? "ยืนยันลบรายการนี้?" : "Delete Transaction?", isPresented: $showDeleteConfirm) {

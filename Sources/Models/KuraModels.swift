@@ -103,6 +103,37 @@ struct KuraPocket: Identifiable, Codable, Hashable {
     var hidden: Bool?
     var goalTarget: Double?
     var budgetLimit: Double?
+
+    init(id: String, name: String, balance: Double, color: String, icon: String? = nil, role: String? = nil, hidden: Bool? = nil, goalTarget: Double? = nil, budgetLimit: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.balance = balance
+        self.color = color
+        self.icon = icon
+        self.role = role
+        self.hidden = hidden
+        self.goalTarget = goalTarget
+        self.budgetLimit = budgetLimit
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, balance, color, icon, role, hidden, goalTarget, budgetLimit
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
+        self.name = decodeFlexibleString(c, keys: [.name], defaultValue: "Pocket")
+        self.balance = decodeFlexibleDouble(c, keys: [.balance], defaultValue: 0)
+        self.color = decodeFlexibleString(c, keys: [.color], defaultValue: "#EA580C")
+        self.icon = try? c.decode(String.self, forKey: .icon)
+        self.role = try? c.decode(String.self, forKey: .role)
+        self.hidden = try? c.decode(Bool.self, forKey: .hidden)
+        let gt = decodeFlexibleDouble(c, keys: [.goalTarget], defaultValue: -1)
+        self.goalTarget = gt > 0 ? gt : nil
+        let bl = decodeFlexibleDouble(c, keys: [.budgetLimit], defaultValue: -1)
+        self.budgetLimit = bl > 0 ? bl : nil
+    }
 }
 
 struct KuraTransaction: Identifiable, Codable, Hashable {
@@ -115,6 +146,50 @@ struct KuraTransaction: Identifiable, Codable, Hashable {
     var toPocketId: String?
     var note: String?
     var time: String?
+    var sheetRow: Int?
+    var sheetPocket: String?
+    var signedAmount: Double?
+
+    init(id: String, date: String, title: String, amount: Double, type: String, pocketId: String, toPocketId: String? = nil, note: String? = nil, time: String? = nil, sheetRow: Int? = nil, sheetPocket: String? = nil, signedAmount: Double? = nil) {
+        self.id = id
+        self.date = date
+        self.title = title
+        self.amount = amount
+        self.type = type
+        self.pocketId = pocketId
+        self.toPocketId = toPocketId
+        self.note = note
+        self.time = time
+        self.sheetRow = sheetRow
+        self.sheetPocket = sheetPocket
+        self.signedAmount = signedAmount
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, title, amount, type, pocketId, toPocketId, note, time, sheetRow, sheetPocket, signedAmount
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
+        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        self.title = decodeFlexibleString(c, keys: [.title], defaultValue: "")
+        self.amount = decodeFlexibleDouble(c, keys: [.amount], defaultValue: 0)
+        self.type = decodeFlexibleString(c, keys: [.type], defaultValue: "expense")
+        self.pocketId = decodeFlexibleString(c, keys: [.pocketId], defaultValue: "")
+        self.toPocketId = try? c.decode(String.self, forKey: .toPocketId)
+        self.note = try? c.decode(String.self, forKey: .note)
+        self.time = try? c.decode(String.self, forKey: .time)
+        let sr = decodeFlexibleInt(c, keys: [.sheetRow], defaultValue: -1)
+        self.sheetRow = sr >= 0 ? sr : nil
+        self.sheetPocket = try? c.decode(String.self, forKey: .sheetPocket)
+        if c.contains(.signedAmount) {
+            let sa = decodeFlexibleDouble(c, keys: [.signedAmount], defaultValue: Double.nan)
+            self.signedAmount = sa.isNaN ? nil : sa
+        } else {
+            self.signedAmount = nil
+        }
+    }
 }
 
 struct KuraPreset: Identifiable, Codable, Hashable {
@@ -421,7 +496,7 @@ struct KuraPurchaseHistory: Identifiable, Codable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
-        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: "")
         self.name = decodeFlexibleString(c, keys: [.name, .title], defaultValue: "Item")
         self.price = decodeFlexibleDouble(c, keys: [.price, .amount], defaultValue: 0)
         let sp = decodeFlexibleDouble(c, keys: [.sellPrice, .soldPrice, .sell], defaultValue: -1)
@@ -442,7 +517,16 @@ struct KuraPurchaseHistory: Identifiable, Codable, Hashable {
             try c.encode(sp, forKey: .sellPrice)
         }
         try c.encodeIfPresent(category, forKey: .category)
-        try c.encodeIfPresent(note, forKey: .note)
+        // Code.gs reads column E from `note`; mirror status into `note` when `note` is empty so Sheet preserves status.
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedNote.isEmpty {
+            try c.encode(trimmedNote, forKey: .note)
+        } else {
+            let statusParts = [paymentStatus, deliveryStatus].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if !statusParts.isEmpty {
+                try c.encode(statusParts.joined(separator: " · "), forKey: .note)
+            }
+        }
         try c.encodeIfPresent(paymentStatus, forKey: .paymentStatus)
         try c.encodeIfPresent(deliveryStatus, forKey: .deliveryStatus)
     }
@@ -477,7 +561,7 @@ struct KuraPortfolioItem: Identifiable, Codable, Hashable {
         let sym = decodeFlexibleString(c, keys: [.symbol, .asset, .ticker, .name], defaultValue: "DCA")
         self.symbol = sym
         self.name = decodeFlexibleString(c, keys: [.name, .symbol, .asset], defaultValue: sym)
-        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: "")
         let cVal = decodeFlexibleDouble(c, keys: [.cost, .amount], defaultValue: 0)
         self.cost = cVal
         let cur = decodeFlexibleDouble(c, keys: [.currentValue, .value], defaultValue: -1)
@@ -541,6 +625,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
     var direction: String?
     var rawType: String?
     var pocketId: String?
+    var dueDate: String?
     var note: String?
 
     var remaining: Double {
@@ -556,7 +641,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         return low.contains("install") || low.contains("ผ่อน") || (note ?? "").lowercased().contains("ผ่อน")
     }
 
-    init(id: String, name: String, amount: Double, paid: Double = 0, direction: String? = "owe", rawType: String? = nil, pocketId: String? = nil, note: String? = nil) {
+    init(id: String, name: String, amount: Double, paid: Double = 0, direction: String? = "owe", rawType: String? = nil, pocketId: String? = nil, dueDate: String? = nil, note: String? = nil) {
         self.id = id
         self.name = name
         self.amount = amount
@@ -564,11 +649,12 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         self.direction = direction
         self.rawType = rawType
         self.pocketId = pocketId
+        self.dueDate = dueDate
         self.note = note
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, person, amount, total, remaining, paid, direction, type, pocketId, note
+        case id, name, title, person, amount, total, remaining, paid, direction, type, pocketId, dueDate, note
     }
 
     init(from decoder: Decoder) throws {
@@ -594,6 +680,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
             self.direction = "owe"
         }
         self.pocketId = try? c.decode(String.self, forKey: .pocketId)
+        self.dueDate = try? c.decode(String.self, forKey: .dueDate)
         self.note = try? c.decode(String.self, forKey: .note)
     }
 
@@ -609,6 +696,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         let outType = rawType ?? (direction == "receivable" ? "receivable" : "owed")
         try c.encode(outType, forKey: .type)
         try c.encodeIfPresent(pocketId, forKey: .pocketId)
+        try c.encodeIfPresent(dueDate, forKey: .dueDate)
         try c.encodeIfPresent(note, forKey: .note)
     }
 }
@@ -685,48 +773,132 @@ struct KuraLocalState: Codable {
 enum KuraDateHelper {
     private static let gregorian = Calendar(identifier: .gregorian)
     private static let buddhist = Calendar(identifier: .buddhist)
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
+    private static let isoDayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = posixLocale
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    private static let isoMonthFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = posixLocale
+        f.dateFormat = "yyyy-MM"
+        return f
+    }()
+
+    private static let isoTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = posixLocale
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    private static let displayDayTHBE: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = buddhist
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    private static let displayDayTHCE: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    private static let displayDayEN: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+
+    private static let displayMonthTHBE: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = buddhist
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "MMM yyyy"
+        return f
+    }()
+
+    private static let displayMonthTHCE: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "MMM yyyy"
+        return f
+    }()
+
+    private static let displayMonthEN: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "MMM yyyy"
+        return f
+    }()
+
+    private static let shortMonthTH: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "th_TH")
+        f.dateFormat = "MMM"
+        return f
+    }()
+
+    private static let shortMonthEN: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = gregorian
+        f.locale = Locale(identifier: "en_US")
+        f.dateFormat = "MMM"
+        return f
+    }()
+
+    static func currentTimeHHmm(from date: Date = Date()) -> String {
+        isoTimeFormatter.string(from: date)
+    }
 
     static func todayISO() -> String {
         isoString(from: Date())
     }
 
     static func currentMonthKey() -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM"
-        return f.string(from: Date())
+        isoMonthFormatter.string(from: Date())
     }
 
     static func isoString(from date: Date) -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
+        isoDayFormatter.string(from: date)
     }
 
     static func date(from iso: String) -> Date {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: String(iso.prefix(10))) ?? Date()
+        isoDayFormatter.date(from: String(iso.prefix(10))) ?? Date()
+    }
+
+    static func parsedDate(from iso: String) -> Date? {
+        let trimmed = iso.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 10 else { return nil }
+        return isoDayFormatter.date(from: String(trimmed.prefix(10)))
     }
 
     static func displayDateHeader(_ iso: String, isThai: Bool, useBuddhistEra: Bool = true) -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: String(iso.prefix(10))) else { return iso }
-        let out = DateFormatter()
-        if isThai {
-            out.calendar = useBuddhistEra ? buddhist : gregorian
-            out.locale = Locale(identifier: "th_TH")
-            out.dateFormat = "d MMM yyyy"
-        } else {
-            out.calendar = gregorian
-            out.locale = Locale(identifier: "en_US")
-            out.dateFormat = "d MMM yyyy"
+        let trimmed = iso.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return isThai ? "ไม่ระบุวันที่" : "No date"
         }
-        return out.string(from: d)
+        guard let d = isoDayFormatter.date(from: String(trimmed.prefix(10))) else { return trimmed }
+        if isThai {
+            return (useBuddhistEra ? displayDayTHBE : displayDayTHCE).string(from: d)
+        }
+        return displayDayEN.string(from: d)
     }
 
     static func monthKey(from iso: String) -> String {
@@ -734,36 +906,22 @@ enum KuraDateHelper {
     }
 
     static func monthKey(offsetBy deltaMonths: Int, from baseKey: String? = nil) -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM"
-        let baseDate = baseKey.flatMap { f.date(from: $0) } ?? Date()
+        let baseDate = baseKey.flatMap { isoMonthFormatter.date(from: $0) } ?? Date()
         let shifted = gregorian.date(byAdding: .month, value: deltaMonths, to: baseDate) ?? baseDate
-        return f.string(from: shifted)
+        return isoMonthFormatter.string(from: shifted)
     }
 
     static func monthDisplay(_ monthKey: String, isThai: Bool, useBuddhistEra: Bool = true) -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM"
-        guard let date = f.date(from: monthKey) else { return monthKey }
-        let out = DateFormatter()
-        out.calendar = (isThai && useBuddhistEra) ? buddhist : gregorian
-        out.locale = Locale(identifier: isThai ? "th_TH" : "en_US")
-        out.dateFormat = "MMM yyyy"
-        return out.string(from: date)
+        guard let date = isoMonthFormatter.date(from: monthKey) else { return monthKey }
+        if isThai {
+            return (useBuddhistEra ? displayMonthTHBE : displayMonthTHCE).string(from: date)
+        }
+        return displayMonthEN.string(from: date)
     }
 
     static func shortMonthLabel(_ monthKey: String, isThai: Bool) -> String {
-        let f = DateFormatter()
-        f.calendar = gregorian
-        f.dateFormat = "yyyy-MM"
-        guard let date = f.date(from: monthKey) else { return monthKey }
-        let out = DateFormatter()
-        out.calendar = gregorian
-        out.locale = Locale(identifier: isThai ? "th_TH" : "en_US")
-        out.dateFormat = "MMM"
-        return out.string(from: date)
+        guard let date = isoMonthFormatter.date(from: monthKey) else { return monthKey }
+        return (isThai ? shortMonthTH : shortMonthEN).string(from: date)
     }
 
     static func recentMonthKeys(count: Int) -> [String] {
@@ -809,12 +967,27 @@ enum KuraDateHelper {
         return String(format: "%d:%02d %@", h12, m, suffix)
     }
 
-    static func formatMoney(_ value: Double, hideDecimals: Bool, masked: Bool) -> String {
-        if masked { return "••••••" }
+    private static let moneyFmt0: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
-        f.minimumFractionDigits = hideDecimals ? 0 : 2
-        f.maximumFractionDigits = hideDecimals ? 0 : 2
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.minimumFractionDigits = 0
+        f.maximumFractionDigits = 0
+        return f
+    }()
+
+    private static let moneyFmt2: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        return f
+    }()
+
+    static func formatMoney(_ value: Double, hideDecimals: Bool, masked: Bool) -> String {
+        if masked { return "••••••" }
+        let f = hideDecimals ? moneyFmt0 : moneyFmt2
         return f.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
     }
 }

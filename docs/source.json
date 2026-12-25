@@ -13,9 +13,9 @@
     "tintColor": "#EA580C",
     "versions": [{
       "version": "0.8.8",
-      "date": "2026-12-25T16:12:26Z",
-      "localizedDescription": "Build 44 — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",
-      "downloadURL": "https://github.com/AchitaAct/kura-ios/releases/download/v0.8.8-b44/Kura.ipa",
+      "date": "2026-12-25T16:36:31Z",
+      "localizedDescription": "Build 46 — Phase 1 Native SwiftUI + iOS 26 Liquid Glass",
+      "downloadURL": "https://github.com/AchitaAct/kura-ios/releases/download/v0.8.8-b46/Kura.ipa",
       "size": 4352912
     }]
   }]

@@ -85,6 +85,8 @@ final class KuraStore: ObservableObject {
 
     @Published var isSyncing: Bool = false
     @Published var lastSyncMessage: String = ""
+    @Published var syncToastMessage: String = ""
+    private var syncToastTask: Task<Void, Never>? = nil
     @Published var hasHydratedFromCloud: Bool = false
     @Published var availableAppUpdateVersion: String? = nil
 
@@ -105,12 +107,9 @@ final class KuraStore: ObservableObject {
         let savedURL = UserDefaults.standard.string(forKey: "kura_gas_url") ?? ""
         self.appearanceMode = UserDefaults.standard.string(forKey: "kura_appearance") ?? "system"
         self.billNotificationsEnabled = UserDefaults.standard.bool(forKey: "kura_bill_notifs")
-        let savedFont = UserDefaults.standard.string(forKey: "kura_font_design") ?? "ibm_plex"
-        if savedFont == "rounded" || savedFont == "prompt" {
-            self.fontDesignStyle = "prompt"
-        } else {
-            self.fontDesignStyle = "ibm_plex"
-        }
+        let savedFont = UserDefaults.standard.string(forKey: "kura_font_design") ?? "system"
+        let validFonts = ["system", "rounded", "ibm_plex", "prompt", "kanit", "sarabun", "anuphan", "noto_thai"]
+        self.fontDesignStyle = validFonts.contains(savedFont) ? savedFont : "system"
         if let tagData = UserDefaults.standard.data(forKey: "kura_custom_tags"),
            let decodedTags = try? JSONDecoder().decode([KuraCustomTag].self, from: tagData) {
             self.customTags = decodedTags
@@ -164,25 +163,98 @@ final class KuraStore: ObservableObject {
     }
 
     var fontDesign: Font.Design {
-        fontDesignStyle == "prompt" ? .rounded : .default
-    }
-
-    func appFontName(weight: Font.Weight = .regular) -> String {
-        let prefix = fontDesignStyle == "prompt" ? "Prompt" : "IBMPlexSansThai"
-        switch weight {
-        case .bold, .heavy, .black:
-            return "\(prefix)-Bold"
-        case .semibold:
-            return "\(prefix)-SemiBold"
-        case .medium:
-            return "\(prefix)-Medium"
-        default:
-            return "\(prefix)-Regular"
-        }
+        (fontDesignStyle == "rounded" || fontDesignStyle == "prompt") ? .rounded : .default
     }
 
     func appFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        Font.custom(appFontName(weight: weight), size: size)
+        switch fontDesignStyle {
+        case "system":
+            return .system(size: size, weight: weight, design: .default)
+        case "rounded":
+            return .system(size: size, weight: weight, design: .rounded)
+        case "ibm_plex":
+            switch weight {
+            case .bold, .heavy, .black: return .custom("IBMPlexSansThai-Bold", size: size)
+            case .semibold: return .custom("IBMPlexSansThai-SemiBold", size: size)
+            case .medium: return .custom("IBMPlexSansThai-Medium", size: size)
+            default: return .custom("IBMPlexSansThai-Regular", size: size)
+            }
+        case "prompt":
+            switch weight {
+            case .bold, .heavy, .black: return .custom("Prompt-Bold", size: size)
+            case .semibold: return .custom("Prompt-SemiBold", size: size)
+            case .medium: return .custom("Prompt-Medium", size: size)
+            default: return .custom("Prompt-Regular", size: size)
+            }
+        case "kanit":
+            switch weight {
+            case .bold, .heavy, .black: return .custom("Kanit-Bold", size: size)
+            case .semibold, .medium: return .custom("Kanit-SemiBold", size: size)
+            default: return .custom("Kanit-Regular", size: size)
+            }
+        case "sarabun":
+            switch weight {
+            case .bold, .heavy, .black: return .custom("Sarabun-Bold", size: size)
+            case .semibold, .medium: return .custom("Sarabun-SemiBold", size: size)
+            default: return .custom("Sarabun-Regular", size: size)
+            }
+        case "anuphan":
+            return .custom("Anuphan-Regular", size: size).weight(weight)
+        case "noto_thai":
+            return .custom("NotoSansThai-Regular", size: size).weight(weight)
+        default:
+            return .system(size: size, weight: weight, design: .default)
+        }
+    }
+
+    func showSyncToast(_ message: String) {
+        syncToastTask?.cancel()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            syncToastMessage = message
+        }
+        syncToastTask = Task {
+            try? await Task.sleep(nanoseconds: 2_800_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    self.syncToastMessage = ""
+                }
+            }
+        }
+    }
+
+    func checkSideStoreUpdate() async {
+        guard let url = URL(string: "https://achitaact.github.io/kura-ios/source.json") else { return }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let apps = json["apps"] as? [[String: Any]],
+              let firstApp = apps.first,
+              let remoteVer = firstApp["version"] as? String else { return }
+        let localVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        if remoteVer.compare(localVer, options: .numeric) == .orderedDescending {
+            self.availableAppUpdateVersion = remoteVer
+        }
+    }
+
+    func performBackgroundLaunchSync() async {
+        async let updateTask: Void = checkSideStoreUpdate()
+        if hasCloudSync {
+            await pullFromGoogleSheet(timeout: 14)
+        } else if hasFirebaseCloudSync, let session = firebaseSession {
+            if let (_, doc) = try? await fetchCloudDocWithRefresh(session),
+               let remoteJSON = doc?.kuraStateJSON, !remoteJSON.isEmpty,
+               let data = remoteJSON.data(using: .utf8),
+               let decodedState = try? JSONDecoder().decode(KuraLocalState.self, from: data),
+               self.state.txs.isEmpty {
+                self.state = decodedState
+                self.saveLocal()
+            }
+            showSyncToast(isThai ? "ซิงก์ข้อมูลคลาวด์สำเร็จ ✓" : "Cloud synced ✓")
+        }
+        _ = await updateTask
     }
 
     private func saveCustomTags() {
@@ -1489,6 +1561,7 @@ final class KuraStore: ObservableObject {
                 saveLocal()
                 refreshBillNotificationsIfEnabled()
                 lastSyncMessage = isThai ? "ดึงข้อมูลจาก Google Sheet สำเร็จ (\(decoded.pockets.count) กระเป๋า, \(decoded.txs.count) รายการ)" : "Pulled from Sheet (\(decoded.pockets.count) pockets, \(decoded.txs.count) txs)"
+                showSyncToast(isThai ? "ซิงก์ข้อมูลสำเร็จ ✓ (\(decoded.txs.count) รายการ)" : "Synced successfully ✓")
             }
         } catch {
             lastSyncMessage = (isThai ? "ดึงข้อมูลไม่สำเร็จ: " : "Pull failed: ") + error.localizedDescription
@@ -1554,6 +1627,7 @@ final class KuraStore: ObservableObject {
                 return
             }
             lastSyncMessage = isThai ? "บันทึกขึ้น Google Sheet แล้ว" : "Saved to Google Sheet"
+            showSyncToast(isThai ? "บันทึกขึ้น Google Sheet สำเร็จ ✓" : "Saved to Sheet ✓")
         } catch {
             lastSyncMessage = (isThai ? "ส่งข้อมูลไม่สำเร็จ: " : "Push failed: ") + error.localizedDescription
         }

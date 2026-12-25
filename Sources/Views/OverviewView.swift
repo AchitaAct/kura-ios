@@ -107,7 +107,7 @@ struct OverviewView: View {
     private var groupedByDate: [(date: String, txs: [KuraTransaction])] {
         var order: [String] = []
         var map: [String: [KuraTransaction]] = [:]
-        for tx in paginatedTxs {
+        for tx in filteredTxs {
             if map[tx.date] == nil { order.append(tx.date) }
             map[tx.date, default: []].append(tx)
         }
@@ -141,7 +141,7 @@ struct OverviewView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 2)
-                        .padding(.bottom, 32)
+                        .padding(.bottom, 108)
                     }
                     .onChange(of: popToTopTrigger) { _, _ in
                         withAnimation(.easeInOut(duration: 0.25)) {
@@ -215,7 +215,7 @@ struct OverviewView: View {
             Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteTx = nil }
             Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
                 if let tx = pendingDeleteTx {
-                    pendingDeleteTx = tx
+                    store.deleteTransaction(id: tx.id)
                 }
                 pendingDeleteTx = nil
             }
@@ -730,7 +730,7 @@ struct OverviewView: View {
                                 Button {
                                     editingPocket = pocket
                                 } label: {
-                                    Image(systemName: "pencil")
+                                    Image(systemName: "square.and.pencil")
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(Color.primary.opacity(0.85))
                                         .frame(width: 34, height: 34)
@@ -1239,77 +1239,123 @@ struct OverviewView: View {
                         .padding(24)
                         .kuraCardGlass(cornerRadius: 18)
                 } else {
-                    ForEach(groupedByDate, id: \.date) { group in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(KuraDateHelper.displayDateHeader(group.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                                .font(store.appFont(size: 12, weight: .bold))
-                                .foregroundStyle(.secondary)
-                                .padding(.leading, 4)
-
-                            VStack(spacing: 0) {
-                                ForEach(Array(group.txs.enumerated()), id: \.element.id) { idx, tx in
-                                    transactionRow(tx)
-                                    if idx < group.txs.count - 1 {
-                                        Divider().padding(.leading, 54)
-                                    }
-                                }
-                            }
-                            .kuraCardGlass(cornerRadius: 18)
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(groupedByDate, id: \.date) { group in
+                            dailyTimelineGroup(dateStr: group.date, txs: group.txs)
                         }
-                    }
-
-                    // Pagination Controls (< หน้า 1 / N >)
-                    if totalPages > 1 {
-                        HStack(spacing: 12) {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    currentPage = max(1, safeCurrentPage - 1)
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "chevron.left")
-                                    Text(store.isThai ? "ก่อนหน้า" : "Prev")
-                                }
-                                .font(store.appFont(size: 12, weight: .semibold))
-                                .foregroundStyle(safeCurrentPage <= 1 ? Color.secondary.opacity(0.4) : Color.primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .kuraLiquidCapsule(interactive: safeCurrentPage > 1)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(safeCurrentPage <= 1)
-
-                            Spacer()
-
-                            Text(store.isThai ? "หน้า \(safeCurrentPage) / \(totalPages)" : "Page \(safeCurrentPage) / \(totalPages)")
-                                .font(store.appFont(size: 12, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-
-                            Spacer()
-
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    currentPage = min(totalPages, safeCurrentPage + 1)
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(store.isThai ? "ถัดไป" : "Next")
-                                    Image(systemName: "chevron.right")
-                                }
-                                .font(store.appFont(size: 12, weight: .semibold))
-                                .foregroundStyle(safeCurrentPage >= totalPages ? Color.secondary.opacity(0.4) : Color.primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .kuraLiquidCapsule(interactive: safeCurrentPage < totalPages)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(safeCurrentPage >= totalPages)
-                        }
-                        .padding(.top, 4)
                     }
                 }
             }
+        }
+    }
+
+    private func dailyTimelineParts(_ isoDate: String) -> (weekday: String, dayNum: String, isToday: Bool) {
+        let todayISO = KuraDateHelper.todayISO()
+        let isToday = (isoDate == todayISO)
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        guard let d = f.date(from: isoDate) else {
+            return ("", String(isoDate.suffix(2)), isToday)
+        }
+        let dayF = DateFormatter()
+        dayF.dateFormat = "d"
+        let dayNum = dayF.string(from: d)
+        if isToday {
+            return (store.isThai ? "วันนี้" : "Today", dayNum, true)
+        }
+        let wkF = DateFormatter()
+        wkF.locale = Locale(identifier: store.isThai ? "th_TH" : "en_US")
+        wkF.dateFormat = "EEE"
+        return (wkF.string(from: d), dayNum, false)
+    }
+
+    private func dailyTimelineGroup(dateStr: String, txs: [KuraTransaction]) -> some View {
+        let parts = dailyTimelineParts(dateStr)
+        let dayExpense = txs.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount }
+        let dayIncome = txs.filter { $0.type == "income" }.reduce(0) { $0 + $1.amount }
+        let transferCount = txs.filter { $0.type == "transfer" }.count
+
+        return HStack(alignment: .top, spacing: 10) {
+            // Left Vertical Date Rail (MeowJot-inspired clean day badge)
+            VStack(spacing: 2) {
+                Text(parts.weekday)
+                    .font(store.appFont(size: 11, weight: parts.isToday ? .bold : .medium))
+                    .foregroundStyle(parts.isToday ? store.accentColor : Color.secondary)
+                    .lineLimit(1)
+                Text(parts.dayNum)
+                    .font(store.appFont(size: 18, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(parts.isToday ? Color.white : Color.primary)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Circle().fill(parts.isToday ? store.accentColor : KuraPalette.card(for: scheme))
+                    )
+                    .overlay(
+                        Circle().strokeBorder(parts.isToday ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.8)
+                    )
+                Rectangle()
+                    .fill(Color.primary.opacity(0.08))
+                    .frame(width: 1.5)
+                    .frame(maxHeight: .infinity)
+                    .padding(.top, 4)
+            }
+            .frame(width: 44)
+
+            // Right Side: Daily Summary Header + Transactions Card
+            VStack(spacing: 0) {
+                // Daily Summary Header
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(KuraDateHelper.displayDateHeader(dateStr, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                            .font(store.appFont(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.secondary)
+                        if transferCount > 0 {
+                            Text(store.isThai ? "โอนย้าย \(transferCount) รายการ" : "\(transferCount) transfer(s)")
+                                .font(store.appFont(size: 10.5, weight: .regular))
+                                .foregroundStyle(Color.blue.opacity(0.85))
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if dayExpense > 0 || (dayIncome == 0 && transferCount > 0) {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.up")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(dayExpense > 0 ? Color.red.opacity(0.85) : Color.secondary)
+                                Text(KuraDateHelper.formatMoney(dayExpense, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                    .font(store.appFont(size: 13, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(dayExpense > 0 ? Color.primary : Color.secondary)
+                            }
+                        }
+                        if dayIncome > 0 {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Color.green)
+                                Text("+" + KuraDateHelper.formatMoney(dayIncome, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                    .font(store.appFont(size: 12, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.green)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+
+                Divider()
+
+                ForEach(Array(txs.enumerated()), id: \.element.id) { idx, tx in
+                    transactionRow(tx)
+                    if idx < txs.count - 1 {
+                        Divider().padding(.leading, 50)
+                    }
+                }
+            }
+            .kuraCardGlass(cornerRadius: 18)
         }
     }
 
@@ -1371,8 +1417,8 @@ struct OverviewView: View {
             Button {
                 editingTx = tx
             } label: {
-                Image(systemName: "pencil")
-                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Color.primary.opacity(0.75))
                     .frame(width: 34, height: 34)
                     .background(KuraPalette.canvas(for: scheme), in: Circle())
@@ -1380,7 +1426,7 @@ struct OverviewView: View {
             .buttonStyle(.plain)
 
             Button(role: .destructive) {
-                store.deleteTransaction(id: tx.id)
+                pendingDeleteTx = tx
             } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 14, weight: .semibold))
@@ -1428,7 +1474,7 @@ struct QuickPresetManagerSheet: View {
                             Button {
                                 editingPreset = pr
                             } label: {
-                                Image(systemName: "pencil")
+                                Image(systemName: "square.and.pencil")
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)

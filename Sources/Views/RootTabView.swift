@@ -77,6 +77,29 @@ struct RootTabView: View {
             }
             .tint(store.accentColor)
 
+            // Floating Sync Success Toast (top banner)
+            if !store.syncToastMessage.isEmpty {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Color.green)
+                        Text(store.syncToastMessage)
+                            .font(store.appFont(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .kuraLiquidCapsule(interactive: false)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
+
             // Floating Liquid Glass 5-second Undo Toast
             if store.lastDeletedTx != nil {
                 HStack(spacing: 12) {
@@ -110,6 +133,7 @@ struct RootTabView: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.85), value: store.lastDeletedTx?.id)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: store.syncToastMessage)
         .sheet(item: $quickLogType) { txType in
             QuickLogSheet(initialType: txType)
                 .environmentObject(store)

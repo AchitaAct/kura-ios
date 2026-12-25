@@ -259,7 +259,7 @@ struct KuraTopHeaderBar: View {
                     Task { await store.pullFromGoogleSheet() }
                 } label: {
                     Image(systemName: store.isSyncing ? "arrow.triangle.2.circlepath" : "arrow.clockwise")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.primary)
                         .frame(width: 36, height: 36)
                         .kuraLiquidCircle(interactive: true)
@@ -285,7 +285,7 @@ struct KuraTopHeaderBar: View {
             if let extraIcon, let onExtraAction {
                 Button(action: onExtraAction) {
                     Image(systemName: extraIcon)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(.primary)
                         .frame(width: 36, height: 36)
                         .kuraLiquidCircle(interactive: true)
@@ -297,7 +297,7 @@ struct KuraTopHeaderBar: View {
                 store.togglePrivacy()
             } label: {
                 Image(systemName: store.state.privacy ? "eye.slash" : "eye")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(store.state.privacy ? store.accentColor : Color.primary)
                     .frame(width: 36, height: 36)
                     .kuraLiquidCircle(interactive: true)
@@ -926,8 +926,8 @@ struct TagManagerSheet: View {
                                             newName = tag.name
                                             selectedColorHex = tag.colorHex
                                         } label: {
-                                            Image(systemName: "pencil")
-                                                .font(.system(size: 14, weight: .semibold))
+                                            Image(systemName: "square.and.pencil")
+                                                .font(.system(size: 16, weight: .bold))
                                                 .foregroundStyle(.secondary)
                                                 .frame(width: 34, height: 34)
                                                 .background(KuraPalette.canvas(for: scheme), in: Circle())
@@ -938,7 +938,7 @@ struct TagManagerSheet: View {
                                             pendingDeleteTag = tag
                                         } label: {
                                             Image(systemName: "trash")
-                                                .font(.system(size: 14, weight: .semibold))
+                                                .font(.system(size: 16, weight: .bold))
                                                 .foregroundStyle(Color.red.opacity(0.85))
                                                 .frame(width: 34, height: 34)
                                                 .background(Color.red.opacity(0.10), in: Circle())

@@ -353,7 +353,7 @@ struct GoalsView: View {
 
                     Spacer()
 
-                    Image(systemName: "pencil")
+                    Image(systemName: "square.and.pencil")
                         .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
@@ -430,7 +430,7 @@ struct GoalsView: View {
 
                     Spacer()
 
-                    Image(systemName: "pencil")
+                    Image(systemName: "square.and.pencil")
                         .font(store.appFont(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
                 }
@@ -658,8 +658,8 @@ struct GoalsView: View {
                                 Button {
                                     editingPortfolio = item
                                 } label: {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 14, weight: .semibold))
+                                    Image(systemName: "square.and.pencil")
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(Color.primary.opacity(0.75))
                                         .frame(width: 34, height: 34)
                                         .background(KuraPalette.canvas(for: scheme), in: Circle())
@@ -670,7 +670,7 @@ struct GoalsView: View {
                                     pendingDeletePortfolio = item
                                 } label: {
                                     Image(systemName: "trash")
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .foregroundStyle(Color.red.opacity(0.85))
                                         .frame(width: 34, height: 34)
                                         .background(Color.red.opacity(0.10), in: Circle())

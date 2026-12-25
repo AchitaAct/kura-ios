@@ -77,7 +77,7 @@ struct SettingsView: View {
                             icon: "paintpalette.fill",
                             color: store.accentColor,
                             title: store.isThai ? "การแสดงผลและธีม" : "Appearance & Theme",
-                            subtitle: store.isThai ? "โหมดสี, IBM Plex Sans Thai / Prompt, สีหลัก" : "Theme, 2 sans fonts, accent color"
+                            subtitle: store.isThai ? "โหมดสี, 8 ฟอนต์ทดลอง (Apple + ไทย), สีหลัก" : "Theme, 8 test fonts, accent color"
                         )
                     }
                     NavigationLink(value: Route.locale) {
@@ -173,7 +173,7 @@ struct SettingsView: View {
                     HStack(spacing: 12) {
                         KuraToriiMark(size: 22, color: KuraPalette.toriiRed)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Kura Native iOS v0.7.5 (Build 16)")
+                            Text("Kura Native iOS v0.8.1 (Build 18)")
                                 .font(store.appFont(size: 14, weight: .bold))
                             Text(store.isThai ? "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass" : "Washi & Cedar Minimal · Apple iOS 26 Liquid Glass")
                                 .font(store.appFont(size: 11, weight: .regular))
@@ -655,30 +655,47 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker(store.isThai ? "ฟอนต์ไทย" : "Thai Font", selection: $store.fontDesignStyle) {
-                    Text("IBM Plex Sans Thai").tag("ibm_plex")
-                    Text("Prompt").tag("prompt")
-                }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                let fontOptions: [(id: String, name: String, desc: String, previewFont: Font)] = [
+                    ("system", "Apple System (SF / สุขุมวิท)", store.isThai ? "ฟอนต์มาตรฐาน iOS แท้ คมชัด เนทีฟ" : "Native iOS System Sans", .system(size: 15, weight: .semibold, design: .default)),
+                    ("rounded", "Apple Rounded (SF Rounded)", store.isThai ? "ฟอนต์ Apple หัวมน นุ่มตา" : "Native iOS Rounded Sans", .system(size: 15, weight: .semibold, design: .rounded)),
+                    ("ibm_plex", "IBM Plex Sans Thai", store.isThai ? "คมชัด ทันสมัย สไตล์แอปการเงิน" : "Crisp modern banking Thai", .custom("IBMPlexSansThai-SemiBold", size: 15)),
+                    ("prompt", "Prompt", store.isThai ? "เรขาคณิต โค้งมน อ่านสบายตา" : "Soft geometric Thai", .custom("Prompt-SemiBold", size: 15)),
+                    ("kanit", "Kanit (คณิต)", store.isThai ? "ยอดนิยมในแอปไทย มีเอกลักษณ์ชัดเจน" : "Popular modern Thai sans", .custom("Kanit-SemiBold", size: 15)),
+                    ("sarabun", "Sarabun (สารบรรณ)", store.isThai ? "เรียบร้อย คลาสสิก อ่านตัวเลขง่าย" : "Clean classic Thai", .custom("Sarabun-SemiBold", size: 15)),
+                    ("anuphan", "Anuphan (อนุพันธ์)", store.isThai ? "มินิมอลร่วมสมัย สไตล์แอปยุคใหม่" : "Contemporary minimalist Thai", .custom("Anuphan-Regular", size: 15)),
+                    ("noto_thai", "Noto Sans Thai", store.isThai ? "สะอาดตา มาตรฐาน Google / Android" : "Google standard Thai sans", .custom("NotoSansThai-Regular", size: 15))
+                ]
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(store.fontDesignStyle == "prompt"
-                         ? (store.isThai ? "Prompt — โค้งมน นุ่มนวล อ่านสบาย" : "Prompt — Soft rounded geometric Thai")
-                         : (store.isThai ? "IBM Plex Sans Thai — คลีน ทันสมัยแบบแอปธนาคาร" : "IBM Plex Sans Thai — Crisp modern banking"))
-                        .font(store.appFont(size: 12, weight: .semibold))
-                        .foregroundStyle(store.accentColor)
-                    Text("10,232.80")
-                        .font(store.appFont(size: 28, weight: .bold))
-                        .monospacedDigit()
-                    Text(store.isThai ? "กระเป๋าเงิน · รายรับ · รายจ่าย · เป้าหมายออมเงิน" : "Pockets · Income · Expense · Savings Goal")
-                        .font(store.appFont(size: 15, weight: .medium))
-                        .foregroundStyle(.secondary)
+                ForEach(fontOptions, id: \.id) { opt in
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            store.fontDesignStyle = opt.id
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(opt.name)
+                                    .font(opt.previewFont)
+                                    .foregroundStyle(Color.primary)
+                                Text(opt.desc + " · 10,232.80")
+                                    .font(opt.previewFont)
+                                    .scaleEffect(0.82, anchor: .leading)
+                                    .foregroundStyle(Color.secondary)
+                            }
+                            Spacer()
+                            if store.fontDesignStyle == opt.id {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(store.accentColor)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(.vertical, 6)
             } header: {
-                Text(store.isThai ? "ฟอนต์ไทย (ฝังในแอป)" : "Bundled Thai Typography")
+                Text(store.isThai ? "ชุดฟอนต์ทดลอง (เลือกคัดได้ทั้งหมด 8 แบบ)" : "Font Showcase (8 Options)")
             }
 
             Section(store.isThai ? "สีหลักของแอป (Accent Color)" : "Primary Accent Color") {

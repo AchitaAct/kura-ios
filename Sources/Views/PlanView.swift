@@ -388,7 +388,7 @@ struct PlanView: View {
                                         }
                                         .buttonStyle(.plain)
                                     }
-                                    planIconButton(systemName: "pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
+                                    planIconButton(systemName: "square.and.pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
                                         editingBill = bill
                                     }
                                     planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
@@ -484,29 +484,34 @@ struct PlanView: View {
                                 .fixedSize()
                         }
 
-                        // Row 2: Badges/Metadata + Action Buttons (No Cramping!)
+                        // Row 2: Compact Badge Only (long notes stay inside Detail Sheet — zero overflow!)
                         HStack(spacing: 8) {
                             HStack(spacing: 6) {
                                 if let prio = item.priority, !prio.isEmpty {
                                     Text(prio)
-                                        .font(store.appFont(size: 10, weight: .bold))
+                                        .font(store.appFont(size: 10.5, weight: .bold))
                                         .foregroundStyle(store.accentColor)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2.5)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
                                         .background(store.accentColor.opacity(0.14), in: Capsule())
-                                        .fixedSize()
-                                }
-                                let metaParts = [item.category, item.phase, item.note]
-                                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                                    .filter { !$0.isEmpty }
-                                if !metaParts.isEmpty {
-                                    Text(metaParts.joined(separator: " · "))
-                                        .font(store.appFont(size: 11, weight: .regular))
-                                        .foregroundStyle(Color.secondary)
                                         .lineLimit(1)
+                                } else if let cat = item.category?.trimmingCharacters(in: .whitespacesAndNewlines), !cat.isEmpty {
+                                    Text(cat)
+                                        .font(store.appFont(size: 10.5, weight: .medium))
+                                        .foregroundStyle(Color.secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                                        .lineLimit(1)
+                                }
+                                if let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                                    Image(systemName: "doc.text")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Color.secondary.opacity(0.75))
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .clipped()
 
                             if !item.bought {
                                 Button {
@@ -524,7 +529,7 @@ struct PlanView: View {
                                 .fixedSize()
                             }
 
-                            planIconButton(systemName: "pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
+                            planIconButton(systemName: "square.and.pencil", tint: Color.primary.opacity(0.8), bg: KuraPalette.canvas(for: scheme)) {
                                 editingShopping = item
                             }
                             planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
@@ -626,7 +631,7 @@ struct PlanView: View {
                             }
                             .buttonStyle(.plain)
 
-                            planIconButton(systemName: "pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
+                            planIconButton(systemName: "square.and.pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
                                 editingDebt = debt
                             }
                             planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
@@ -658,66 +663,78 @@ struct PlanView: View {
                 historyKPI(title: store.isThai ? "ต้นทุนสุทธิ" : "Net", val: netCost, color: store.accentColor)
             }
 
-            if store.state.purchaseHistory.isEmpty {
+            let sortedHistory = store.state.purchaseHistory.sorted { a, b in
+                if a.date != b.date { return a.date > b.date }
+                return a.id > b.id
+            }
+            if sortedHistory.isEmpty {
                 emptyPlanCard(store.isThai ? "ยังไม่มีประวัติการซื้อ-ขาย" : "No purchase history yet")
             } else {
-                ForEach(store.state.purchaseHistory) { item in
-                    HStack(spacing: 10) {
-                        Button {
-                            editingHistory = item
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name)
-                                    .font(store.appFont(size: 14, weight: .bold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                                    if let pay = item.paymentStatus, !pay.isEmpty {
-                                        Text(pay)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(.green)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.green.opacity(0.14), in: Capsule())
-                                    }
-                                    if let del = item.deliveryStatus, !del.isEmpty {
-                                        Text(del)
-                                            .font(.system(size: 10, weight: .semibold))
-                                            .foregroundStyle(.blue)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.blue.opacity(0.14), in: Capsule())
+                LazyVStack(spacing: 10) {
+                    ForEach(sortedHistory) { item in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(alignment: .top, spacing: 10) {
+                                Button {
+                                    editingHistory = item
+                                } label: {
+                                    Text(item.name)
+                                        .font(store.appFont(size: 14.5, weight: .bold))
+                                        .foregroundStyle(Color.primary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                VStack(alignment: .trailing, spacing: 1) {
+                                    Text(KuraDateHelper.formatMoney(item.price, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                        .font(store.appFont(size: 14.5, weight: .bold))
+                                        .monospacedDigit()
+                                    if let sell = item.sellPrice, sell > 0 {
+                                        Text("+" + KuraDateHelper.formatMoney(sell, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                            .font(store.appFont(size: 11, weight: .semibold))
+                                            .foregroundStyle(Color.green)
                                     }
                                 }
-                                .font(store.appFont(size: 11, weight: .regular))
-                                .foregroundStyle(.secondary)
+                                .fixedSize()
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
 
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text(KuraDateHelper.formatMoney(item.price, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(store.appFont(size: 14, weight: .bold))
-                                .monospacedDigit()
-                            if let sell = item.sellPrice, sell > 0 {
-                                Text("+" + KuraDateHelper.formatMoney(sell, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(store.appFont(size: 11, weight: .semibold))
-                                    .foregroundStyle(.green)
+                            HStack(spacing: 6) {
+                                Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                                    .font(store.appFont(size: 11, weight: .regular))
+                                    .foregroundStyle(Color.secondary)
+                                    .lineLimit(1)
+                                if let pay = item.paymentStatus, !pay.isEmpty {
+                                    Text(pay)
+                                        .font(store.appFont(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.green)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.14), in: Capsule())
+                                        .lineLimit(1)
+                                }
+                                if let del = item.deliveryStatus, !del.isEmpty {
+                                    Text(del)
+                                        .font(store.appFont(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.blue)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.blue.opacity(0.14), in: Capsule())
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 4)
+                                planIconButton(systemName: "square.and.pencil", tint: Color.primary.opacity(0.8), bg: KuraPalette.canvas(for: scheme)) {
+                                    editingHistory = item
+                                }
+                                planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
+                                    pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                                }
                             }
                         }
-
-                        planIconButton(systemName: "pencil", tint: Color.secondary, bg: KuraPalette.canvas(for: scheme)) {
-                            editingHistory = item
-                        }
-                        planIconButton(systemName: "trash", tint: Color.red.opacity(0.85), bg: Color.red.opacity(0.10)) {
-                            pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
-                        }
+                        .padding(13)
+                        .kuraCardGlass(cornerRadius: 18)
                     }
-                    .padding(13)
-                    .kuraCardGlass(cornerRadius: 18)
                 }
             }
         }
@@ -755,7 +772,7 @@ struct PlanView: View {
     private func planIconButton(systemName: String, tint: Color, bg: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(tint)
                 .frame(width: 34, height: 34)
                 .background(bg, in: Circle())

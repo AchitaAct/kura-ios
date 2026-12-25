@@ -25,6 +25,14 @@
 		<string>Prompt-Medium.ttf</string>
 		<string>Prompt-SemiBold.ttf</string>
 		<string>Prompt-Bold.ttf</string>
+		<string>Kanit-Regular.ttf</string>
+		<string>Kanit-SemiBold.ttf</string>
+		<string>Kanit-Bold.ttf</string>
+		<string>Sarabun-Regular.ttf</string>
+		<string>Sarabun-SemiBold.ttf</string>
+		<string>Sarabun-Bold.ttf</string>
+		<string>Anuphan-Regular.ttf</string>
+		<string>NotoSansThai-Regular.ttf</string>
 	</array>
 </dict>
 </plist>

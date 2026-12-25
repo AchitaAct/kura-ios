@@ -215,7 +215,7 @@ struct PocketDetailSheet: View {
                                                 Button {
                                                     editingTx = tx
                                                 } label: {
-                                                    Image(systemName: "pencil")
+                                                    Image(systemName: "square.and.pencil")
                                                         .font(store.appFont(size: 12, weight: .regular))
                                                         .foregroundStyle(.secondary)
                                                         .frame(width: 28, height: 28)

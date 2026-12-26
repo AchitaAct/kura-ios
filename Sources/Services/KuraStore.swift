@@ -3,7 +3,49 @@ import SwiftUI
 
 @MainActor
 final class KuraStore: ObservableObject {
-    @Published var state: KuraLocalState = KuraLocalState()
+    @Published var state: KuraLocalState = KuraLocalState() {
+        didSet {
+            derivedCacheDirty = true
+        }
+    }
+
+    private var derivedCacheDirty: Bool = true
+    private var cachedSortedTxsStorage: [KuraTransaction] = []
+    private var cachedPocketMapStorage: [String: KuraPocket] = [:]
+    private let localPersistQueue = DispatchQueue(label: "com.kura.local.persist", qos: .utility)
+
+    private func ensureDerivedCaches() {
+        guard derivedCacheDirty else { return }
+        derivedCacheDirty = false
+
+        var pMap: [String: KuraPocket] = [:]
+        pMap.reserveCapacity(state.pockets.count)
+        for p in state.pockets {
+            pMap[p.id] = p
+        }
+        cachedPocketMapStorage = pMap
+
+        // Pre-parse transaction dates once per cache rebuild instead of O(N log N) parses during sorting
+        let keyed: [(idx: Int, tx: KuraTransaction, parsedDate: Date?)] = state.txs.enumerated().map {
+            ($0.offset, $0.element, KuraDateHelper.parsedDate(from: $0.element.date))
+        }
+        cachedSortedTxsStorage = keyed.sorted { a, b in
+            if let d1 = a.parsedDate, let d2 = b.parsedDate, d1 != d2 {
+                return d1 > d2
+            } else if (a.parsedDate != nil) != (b.parsedDate != nil) {
+                return a.parsedDate != nil
+            }
+            let ta = a.tx.time ?? ""
+            let tb = b.tx.time ?? ""
+            if ta != tb {
+                return ta > tb
+            }
+            if let ra = a.tx.sheetRow, let rb = b.tx.sheetRow, ra != rb {
+                return ra > rb
+            }
+            return a.idx < b.idx
+        }.map { $0.tx }
+    }
     @Published var gasURL: String {
         didSet { UserDefaults.standard.set(gasURL, forKey: "kura_gas_url") }
     }
@@ -636,6 +678,8 @@ final class KuraStore: ObservableObject {
             return max(1, safeToSpendConfig.customDays)
         case "payday":
             return KuraDateHelper.daysUntilPayday(safeToSpendConfig.payday)
+        case "eow":
+            return KuraDateHelper.daysRemainingInWeek()
         case "weekly":
             return 7
         case "target_date":
@@ -684,8 +728,10 @@ final class KuraStore: ObservableObject {
             return isThai ? "กำหนดเอง \(safeToSpendDays) วัน" : "Custom \(safeToSpendDays)d"
         case "payday":
             return isThai ? "ถึงวันเงินเดือนออก (\(safeToSpendDays) วัน)" : "To Payday (\(safeToSpendDays)d)"
+        case "eow":
+            return isThai ? "ถึงสิ้นสัปดาห์ (\(safeToSpendDays) วัน)" : "To Week End (\(safeToSpendDays)d)"
         case "weekly":
-            return isThai ? "รายสัปดาห์ (7 วัน)" : "Weekly (7d)"
+            return isThai ? "รายสัปดาห์ (คงที่ 7 วัน)" : "Weekly (Fixed 7d)"
         case "target_date":
             return isThai ? "ถึงวันที่กำหนด (\(safeToSpendDays) วัน)" : "To Target (\(safeToSpendDays)d)"
         default:
@@ -695,24 +741,8 @@ final class KuraStore: ObservableObject {
 
     /// Transactions sorted newest-first by parsed date, then time, then sheetRow/recency (no lexicographical tx-99 > tx-540 bug).
     var sortedTxs: [KuraTransaction] {
-        state.txs.enumerated().sorted { a, b in
-            let da = KuraDateHelper.parsedDate(from: a.element.date)
-            let db = KuraDateHelper.parsedDate(from: b.element.date)
-            if let d1 = da, let d2 = db, d1 != d2 {
-                return d1 > d2
-            } else if (da != nil) != (db != nil) {
-                return da != nil
-            }
-            let ta = a.element.time ?? ""
-            let tb = b.element.time ?? ""
-            if ta != tb {
-                return ta > tb
-            }
-            if let ra = a.element.sheetRow, let rb = b.element.sheetRow, ra != rb {
-                return ra > rb
-            }
-            return a.offset < b.offset
-        }.map(\.element)
+        ensureDerivedCaches()
+        return cachedSortedTxsStorage
     }
 
     var hasCloudSync: Bool {
@@ -804,7 +834,8 @@ final class KuraStore: ObservableObject {
 
     func pocket(for id: String?) -> KuraPocket? {
         guard let id else { return nil }
-        return state.pockets.first(where: { $0.id == id })
+        ensureDerivedCaches()
+        return cachedPocketMapStorage[id]
     }
 
     func loadLocal() {
@@ -816,8 +847,12 @@ final class KuraStore: ObservableObject {
     }
 
     func saveLocal() {
-        if let data = try? JSONEncoder().encode(state) {
-            try? data.write(to: localFileURL, options: .atomic)
+        let snapshot = state
+        let url = localFileURL
+        localPersistQueue.async {
+            if let data = try? JSONEncoder().encode(snapshot) {
+                try? data.write(to: url, options: .atomic)
+            }
         }
     }
 

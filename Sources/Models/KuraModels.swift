@@ -1124,14 +1124,25 @@ enum KuraDateHelper {
         return max(1, range.count - currentDay + 1)
     }
 
+    /// Remaining days in the current Mon–Sun week, inclusive of today (Mon=7 ... Sat=2, Sun=1).
+    static func daysRemainingInWeek(from date: Date = Date()) -> Int {
+        let weekday = gregorian.component(.weekday, from: date) // 1 = Sun, 2 = Mon ... 7 = Sat
+        if weekday == 1 { return 1 }
+        return max(1, 9 - weekday)
+    }
+
     static func daysUntilPayday(_ payday: Int, from date: Date = Date()) -> Int {
-        let clampedPayday = min(31, max(1, payday))
+        let requestedPayday = min(31, max(1, payday))
+        guard let curRange = gregorian.range(of: .day, in: .month, for: date) else { return 1 }
         let currentDay = gregorian.component(.day, from: date)
-        if clampedPayday >= currentDay {
-            return max(1, clampedPayday - currentDay + 1)
+        let effectiveCurPayday = min(requestedPayday, curRange.count)
+        if effectiveCurPayday >= currentDay {
+            return max(1, effectiveCurPayday - currentDay + 1)
         }
-        guard let range = gregorian.range(of: .day, in: .month, for: date) else { return 1 }
-        return max(1, (range.count - currentDay) + clampedPayday + 1)
+        let nextMonthDate = gregorian.date(byAdding: .month, value: 1, to: date) ?? date
+        let nextMonthDays = gregorian.range(of: .day, in: .month, for: nextMonthDate)?.count ?? 30
+        let effectiveNextPayday = min(requestedPayday, nextMonthDays)
+        return max(1, (curRange.count - currentDay) + effectiveNextPayday + 1)
     }
 
     static func daysUntilTargetISO(_ iso: String, from date: Date = Date()) -> Int {

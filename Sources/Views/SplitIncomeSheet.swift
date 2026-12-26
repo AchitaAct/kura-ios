@@ -90,6 +90,19 @@ struct SplitIncomeSheet: View {
                             }
                         }
 
+                        let totalPercentRules = store.state.splitRules.filter { $0.mode != "fixed" }.reduce(0.0) { $0 + $1.value }
+                        if totalPercentRules > 100.001 {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 12))
+                                Text(store.isThai
+                                     ? String(format: "สัดส่วนเปอร์เซ็นต์รวมเกิน 100%% (%.0f%%)", totalPercentRules)
+                                     : String(format: "Total percentage exceeds 100%% (%.0f%%)", totalPercentRules))
+                                    .font(store.appFont(size: 12, weight: .semibold))
+                            }
+                            .foregroundStyle(.orange)
+                        }
+
                         if totalAmount > 0 {
                             HStack {
                                 Text(store.isThai ? "แบ่งแล้ว / คงเหลือ" : "Allocated / Left")

@@ -12,7 +12,9 @@ struct StatsView: View {
     @State private var mode: String = "expense" // "expense" | "income" | "transfer"
     @State private var compareMode: String = "mtd" // "mtd" (วันที่ 1–N) | "full" (เต็มเดือน)
 
+    private static let gregorianCal = Calendar(identifier: .gregorian)
     private var currentMonthKey: String { KuraDateHelper.currentMonthKey() }
+    private var isViewingCurrentMonth: Bool { selectedMonthKey == currentMonthKey }
 
     private var scopedTxs: [KuraTransaction] {
         if showAllTime { return store.state.txs }
@@ -74,13 +76,14 @@ struct StatsView: View {
     /// Top 3 changed pockets comparing current month vs previous month (either 1..N MTD or full month).
     private var top3ChangedPockets: [PocketDelta] {
         let prevMonthKey = KuraDateHelper.monthKey(offsetBy: -1, from: selectedMonthKey)
-        let todayDay = Calendar(identifier: .gregorian).component(.day, from: Date())
-        let mtdCutoff = compareMode == "mtd" ? todayDay : 31
+        let todayDay = Self.gregorianCal.component(.day, from: Date())
+        let effectiveCompare = isViewingCurrentMonth ? compareMode : "full"
+        let mtdCutoff = effectiveCompare == "mtd" ? todayDay : 31
 
         func sumExpense(monthKey: String, maxDay: Int) -> [String: Double] {
             var map: [String: Double] = [:]
             for tx in store.state.txs where tx.type == "expense" && KuraDateHelper.monthKey(from: tx.date) == monthKey {
-                let day = KuraDateHelper.parsedDate(from: tx.date).map { Calendar(identifier: .gregorian).component(.day, from: $0) } ?? (Int(tx.date.suffix(2)) ?? 1)
+                let day = KuraDateHelper.parsedDate(from: tx.date).map { Self.gregorianCal.component(.day, from: $0) } ?? (Int(tx.date.suffix(2)) ?? 1)
                 if day <= maxDay {
                     map[tx.pocketId, default: 0] += tx.amount
                 }
@@ -311,36 +314,45 @@ struct StatsView: View {
     }
 
     private var topChangedPocketsCard: some View {
-        let todayDay = Calendar(identifier: .gregorian).component(.day, from: Date())
+        let todayDay = Self.gregorianCal.component(.day, from: Date())
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(store.isThai ? "กระเป๋าที่เปลี่ยนแปลงมากสุด" : "Top Changed Pockets")
                     .font(store.appFont(size: 14, weight: .bold))
                 Spacer()
-                HStack(spacing: 4) {
-                    Button {
-                        compareMode = "mtd"
-                    } label: {
-                        Text(store.isThai ? "วันที่ 1–\(todayDay)" : "Day 1–\(todayDay)")
-                            .font(store.appFont(size: 11, weight: .semibold))
-                            .foregroundStyle(compareMode == "mtd" ? .white : .secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .kuraLiquidCapsule(tint: compareMode == "mtd" ? store.accentColor : nil, interactive: true)
-                    }
-                    .buttonStyle(.plain)
+                if isViewingCurrentMonth {
+                    HStack(spacing: 4) {
+                        Button {
+                            compareMode = "mtd"
+                        } label: {
+                            Text(store.isThai ? "วันที่ 1–\(todayDay)" : "Day 1–\(todayDay)")
+                                .font(store.appFont(size: 11, weight: .semibold))
+                                .foregroundStyle(compareMode == "mtd" ? .white : .secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .kuraLiquidCapsule(tint: compareMode == "mtd" ? store.accentColor : nil, interactive: true)
+                        }
+                        .buttonStyle(.plain)
 
-                    Button {
-                        compareMode = "full"
-                    } label: {
-                        Text(store.isThai ? "เต็มเดือน" : "Full Month")
-                            .font(store.appFont(size: 11, weight: .semibold))
-                            .foregroundStyle(compareMode == "full" ? .white : .secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .kuraLiquidCapsule(tint: compareMode == "full" ? store.accentColor : nil, interactive: true)
+                        Button {
+                            compareMode = "full"
+                        } label: {
+                            Text(store.isThai ? "เต็มเดือน" : "Full Month")
+                                .font(store.appFont(size: 11, weight: .semibold))
+                                .foregroundStyle(compareMode == "full" ? .white : .secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .kuraLiquidCapsule(tint: compareMode == "full" ? store.accentColor : nil, interactive: true)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
+                } else {
+                    Text(store.isThai ? "เทียบเต็มเดือน" : "Full Month")
+                        .font(store.appFont(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .kuraLiquidCapsule(interactive: false)
                 }
             }
 
@@ -384,6 +396,7 @@ struct StatsView: View {
                 .foregroundStyle(pt.kind == (store.isThai ? "รายรับ" : "Income") ? Color.green : Color.red)
                 .cornerRadius(4)
             }
+            .chartYAxis(store.state.privacy ? .hidden : .automatic)
             .frame(height: 180)
         }
         .padding(16)

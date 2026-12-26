@@ -38,7 +38,7 @@ struct GetKuraBalanceIntent: AppIntent {
               let state = try? JSONDecoder().decode(KuraLocalState.self, from: data) else {
             return .result(dialog: "ยังไม่มีข้อมูลยอดเงินใน Kura")
         }
-        let total = state.pockets.reduce(0.0) { $0 + $1.balance }
+        let total = state.pockets.filter { !($0.hidden ?? false) }.reduce(0.0) { $0 + $1.balance }
         let formatted = KuraDateHelper.formatMoney(total, hideDecimals: state.hideDecimals, masked: false)
         let isThai = state.lang == "th"
         let msg = isThai

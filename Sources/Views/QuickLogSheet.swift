@@ -229,6 +229,16 @@ struct QuickLogSheet: View {
                                 header: store.isThai ? "ไปยังกระเป๋า" : "To Pocket",
                                 selection: $toPocketId
                             )
+                            if !toPocketId.isEmpty && toPocketId == pocketId {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .font(.system(size: 12))
+                                    Text(store.isThai ? "กรุณาเลือกกระเป๋าปลายทางคนละใบกับต้นทาง" : "Please pick a different destination pocket")
+                                        .font(store.appFont(size: 12, weight: .semibold))
+                                }
+                                .foregroundStyle(.orange)
+                                .padding(.top, 2)
+                            }
                         }
                     }
                     .padding(16)
@@ -351,10 +361,11 @@ struct QuickLogSheet: View {
                     if let initialPocketId, !initialPocketId.isEmpty {
                         pocketId = initialPocketId
                     } else if pocketId.isEmpty {
-                        pocketId = store.state.pockets.first?.id ?? ""
+                        pocketId = store.visiblePockets.first?.id ?? store.state.pockets.first?.id ?? ""
                     }
-                    if toPocketId.isEmpty {
-                        toPocketId = store.state.pockets.first(where: { $0.id != pocketId })?.id ?? pocketId
+                    if toPocketId.isEmpty || toPocketId == pocketId {
+                        let pool = store.visiblePockets.isEmpty ? store.state.pockets : store.visiblePockets
+                        toPocketId = pool.first(where: { $0.id != pocketId })?.id ?? store.state.pockets.first(where: { $0.id != pocketId })?.id ?? pocketId
                     }
                 }
             }

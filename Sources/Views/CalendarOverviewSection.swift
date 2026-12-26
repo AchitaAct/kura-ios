@@ -271,6 +271,9 @@ struct CalendarOverviewSection: View {
                 }
             }
         }
+        .onChange(of: displayMonthKey) { _, _ in
+            if selectedDay > daysInMonth { selectedDay = daysInMonth }
+        }
         .onChange(of: monthKey) { _, newVal in
             if let newVal, !newVal.isEmpty {
                 displayMonthKey = newVal

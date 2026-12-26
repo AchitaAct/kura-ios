@@ -577,15 +577,75 @@ struct KuraSafeToSpendSheet: View {
     @State private var unit: String = "day"
     @State private var selectedPocketIds: Set<String> = []
 
+    private var previewDays: Int {
+        switch mode {
+        case "custom":
+            return max(1, customDays)
+        case "payday":
+            return KuraDateHelper.daysUntilPayday(payday)
+        case "eow":
+            return KuraDateHelper.daysRemainingInWeek()
+        case "weekly":
+            return 7
+        case "target_date":
+            return KuraDateHelper.daysUntilTargetISO(KuraDateHelper.isoString(from: targetDate))
+        default:
+            return KuraDateHelper.daysRemainingInMonth()
+        }
+    }
+
+    private var previewPool: Double {
+        let base: Double
+        if !selectedPocketIds.isEmpty {
+            base = store.visiblePockets.filter { selectedPocketIds.contains($0.id) }.reduce(0) { $0 + $1.balance }
+        } else {
+            let spendingPockets = store.visiblePockets.filter { ($0.goalTarget ?? 0) <= 0 && $0.role != "goal" }
+            base = spendingPockets.isEmpty ? store.totalBalance : spendingPockets.reduce(0) { $0 + $1.balance }
+        }
+        let billDeduction = deductBills ? store.unpaidMonthlyBillsTotal : 0
+        let reserve = max(0, Double(reserveText.replacingOccurrences(of: ",", with: "")) ?? 0)
+        return max(0, base - billDeduction - reserve)
+    }
+
+    private var previewAmount: Double {
+        let daily = previewPool / Double(max(1, previewDays))
+        return unit == "week" ? min(previewPool, daily * 7.0) : daily
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                Section(store.isThai ? "ตัวอย่างผลลัพธ์" : "Live Preview") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(store.isThai ? "ใช้ได้ปลอดภัย" : "Safe to Spend")
+                                .font(store.appFont(size: 12, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            Text(store.isThai ? "คำนวณจาก \(previewDays) วัน" : "Calculated over \(previewDays)d")
+                                .font(store.appFont(size: 11, weight: .regular))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(KuraDateHelper.formatMoney(previewAmount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                .font(store.appFont(size: 20, weight: .bold))
+                                .monospacedDigit()
+                                .foregroundStyle(store.accentColor)
+                            Text(unit == "week" ? (store.isThai ? "/ สัปดาห์" : "/ wk") : (store.isThai ? "/ วัน" : "/ day"))
+                                .font(store.appFont(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+
                 Section(store.isThai ? "โหมดคำนวณจำนวนวัน" : "Calculation Mode") {
                     Picker(store.isThai ? "โหมด" : "Mode", selection: $mode) {
                         Text(store.isThai ? "ถึงสิ้นเดือน" : "Until End of Month").tag("eom")
-                        Text(store.isThai ? "กำหนดวันเอง" : "Custom Days").tag("custom")
+                        Text(store.isThai ? "ถึงสิ้นสัปดาห์ (เหลือ \(KuraDateHelper.daysRemainingInWeek()) วัน)" : "Until End of Week (\(KuraDateHelper.daysRemainingInWeek())d)").tag("eow")
+                        Text(store.isThai ? "รายสัปดาห์ (คงที่ 7 วัน)" : "Weekly (Fixed 7 Days)").tag("weekly")
                         Text(store.isThai ? "ถึงวันเงินเดือนออก" : "Until Payday").tag("payday")
-                        Text(store.isThai ? "รายสัปดาห์ (7 วัน)" : "Weekly (7 Days)").tag("weekly")
+                        Text(store.isThai ? "กำหนดวันเอง" : "Custom Days").tag("custom")
                         Text(store.isThai ? "ถึงวันที่กำหนด" : "Until Target Date").tag("target_date")
                     }
 

@@ -439,7 +439,13 @@ struct GoalsView: View {
         let cycleLabel = isWeekly ? (store.isThai ? "รายสัปดาห์" : "Weekly") : (store.isThai ? "รายเดือน" : "Monthly")
         let effectiveMode = budgetDisplayMode
         let primaryVal = effectiveMode == "remaining" ? remaining : spent
-        let ratio = budget.limit > 0 ? min(1.0, max(0.0, spent / budget.limit)) : 0
+        let ratio: Double = {
+            guard budget.limit > 0 else { return 0 }
+            if effectiveMode == "remaining" {
+                return min(1.0, max(0.0, remaining / budget.limit))
+            }
+            return min(1.0, max(0.0, spent / budget.limit))
+        }()
         let isOver = budget.limit > 0 && spent > budget.limit
 
         return Button {

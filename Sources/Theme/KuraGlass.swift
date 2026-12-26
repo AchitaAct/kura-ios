@@ -225,7 +225,15 @@ struct KuraTopHeaderBar: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .padding(.bottom, 6)
+        .padding(.bottom, 8)
+        .background(
+            KuraPalette.canvas(for: scheme)
+                .ignoresSafeArea(edges: .top)
+        )
+        .overlay(alignment: .bottom) {
+            Divider().opacity(0.35)
+        }
+        .zIndex(2)
         .sheet(isPresented: $showGuideSheet) {
             KuraGuideSheet()
                 .environmentObject(store)
@@ -1060,111 +1068,49 @@ struct KuraChevron: View {
     }
 }
 
-/// Custom swipe-left-to-reveal Delete row for ScrollView / LazyVStack cards.
-/// Requires swiping left to reveal the red Delete button, then tapping Delete to confirm.
-struct KuraSwipeToDeleteRow<Content: View>: View {
-    let deleteLabel: String
-    let cornerRadius: CGFloat
-    let onDelete: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    @State private var offsetX: CGFloat = 0
-    @State private var isOpen: Bool = false
-    @State private var isDraggingHorizontally: Bool? = nil
-
-    private let revealWidth: CGFloat = 78
-
-    init(
-        deleteLabel: String = "ลบ",
-        cornerRadius: CGFloat = 0,
-        onDelete: @escaping () -> Void,
-        @ViewBuilder content: @escaping () -> Content
-    ) {
-        self.deleteLabel = deleteLabel
-        self.cornerRadius = cornerRadius
-        self.onDelete = onDelete
-        self.content = content
+/// Native Apple List styling helpers so List + .swipeActions(allowsFullSwipe: false)
+/// keeps Kura's clean floating card aesthetics with 100% smooth iOS UICollectionView scrolling.
+extension View {
+    func kuraPlainListRow(
+        insets: EdgeInsets = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+    ) -> some View {
+        self
+            .listRowInsets(insets)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 
-    var body: some View {
-        ZStack(alignment: .trailing) {
-            if offsetX < -2 || isOpen {
-                Button(role: .destructive) {
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                        offsetX = 0
-                        isOpen = false
+    func kuraGroupedCardRow(
+        isFirst: Bool = false,
+        isLast: Bool = false,
+        cornerRadius: CGFloat = 18,
+        scheme: ColorScheme,
+        tint: Color? = nil
+    ) -> some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: isFirst ? cornerRadius : 0,
+            bottomLeadingRadius: isLast ? cornerRadius : 0,
+            bottomTrailingRadius: isLast ? cornerRadius : 0,
+            topTrailingRadius: isFirst ? cornerRadius : 0,
+            style: .continuous
+        )
+        return self
+            .background(
+                ZStack {
+                    shape.fill(KuraPalette.card(for: scheme))
+                    if let tint {
+                        shape.fill(tint)
                     }
-                    onDelete()
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(deleteLabel)
-                            .font(.system(size: 11, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(width: revealWidth)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.red)
                 }
-                .buttonStyle(.plain)
+            )
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(KuraPalette.hairline(for: scheme), lineWidth: 0.65)
+            )
+            .overlay(alignment: .bottom) {
+                if !isLast {
+                    Divider().padding(.leading, 62)
+                }
             }
-
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .offset(x: offsetX)
-                .overlay {
-                    if isOpen {
-                        Color.black.opacity(0.001)
-                            .offset(x: offsetX)
-                            .onTapGesture {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    offsetX = 0
-                                    isOpen = false
-                                }
-                            }
-                    }
-                }
-                .simultaneousGesture(
-                    DragGesture(minimumDistance: 16, coordinateSpace: .local)
-                        .onChanged { value in
-                            let dx = value.translation.width
-                            let dy = value.translation.height
-                            if isDraggingHorizontally == nil {
-                                if abs(dx) > abs(dy) * 1.35 {
-                                    isDraggingHorizontally = true
-                                } else if abs(dy) > 10 {
-                                    isDraggingHorizontally = false
-                                }
-                            }
-                            guard isDraggingHorizontally == true else { return }
-                            let base: CGFloat = isOpen ? -revealWidth : 0
-                            let proposed = base + dx
-                            if proposed < 0 {
-                                offsetX = max(-revealWidth - 14, proposed)
-                            } else {
-                                offsetX = min(0, proposed * 0.25)
-                            }
-                        }
-                        .onEnded { value in
-                            defer { isDraggingHorizontally = nil }
-                            guard isDraggingHorizontally == true else { return }
-                            let base: CGFloat = isOpen ? -revealWidth : 0
-                            let projected = base + value.predictedEndTranslation.width * 0.45
-                            let shouldOpen = projected < -(revealWidth * 0.48)
-                            if shouldOpen != isOpen {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            }
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                isOpen = shouldOpen
-                                offsetX = shouldOpen ? -revealWidth : 0
-                            }
-                        }
-                )
-        }
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }

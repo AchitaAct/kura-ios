@@ -233,21 +233,27 @@ struct CalendarOverviewSection: View {
                         Button {
                             onSelectTx(tx)
                         } label: {
-                            HStack {
+                            HStack(spacing: 10) {
                                 Circle()
                                     .fill(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.red))
                                     .frame(width: 7, height: 7)
                                 Text(tx.title)
-                                    .font(store.appFont(size: 14, weight: .regular))
+                                    .font(store.appFont(size: 14, weight: .medium))
                                     .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(store.appFont(size: 14, weight: .semibold))
-                                    .monospacedDigit()
-                                    .foregroundStyle(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.primary))
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                HStack(spacing: 6) {
+                                    Text((tx.type == "income" ? "+" : (tx.type == "expense" ? "-" : "")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                        .font(store.appFont(size: 14, weight: .semibold))
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .foregroundStyle(tx.type == "income" ? Color.green : (tx.type == "transfer" ? Color.blue : Color.primary))
+                                    KuraChevron()
+                                }
                             }
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 8)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

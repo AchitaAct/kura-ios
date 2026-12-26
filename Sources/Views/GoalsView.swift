@@ -17,6 +17,7 @@ struct GoalsView: View {
     @State private var showAddPortfolio: Bool = false
     @State private var editingPortfolio: KuraPortfolioItem? = nil
     @State private var pendingDeletePortfolio: KuraPortfolioItem? = nil
+    @State private var pendingDeleteBudget: KuraBudget? = nil
 
     private var goalPockets: [KuraPocket] {
         store.state.pockets.filter { ($0.goalTarget ?? 0) > 0 || $0.role == "goal" }
@@ -166,18 +167,21 @@ struct GoalsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
-                        if mainTab == 0 {
-                            goalsAndBudgetsSection
-                        } else {
-                            portfolioSection
-                        }
+                List {
+                    if mainTab == 0 {
+                        goalsAndBudgetsSection
+                    } else {
+                        portfolioSection
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
+                    Color.clear
+                        .frame(height: 92)
+                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .clipped()
             }
         }
         .sheet(isPresented: $showAddUnified) {
@@ -224,7 +228,9 @@ struct GoalsView: View {
 
     // MARK: - Sub-tab 1: Goals & Budgets
 
+    @ViewBuilder
     private var goalsAndBudgetsSection: some View {
+        let standaloneBudgets: [KuraBudget] = (goalFilter == "goal") ? [] : store.state.budgets
         VStack(alignment: .leading, spacing: 12) {
             // Filter chips
             HStack(spacing: 8) {
@@ -233,8 +239,6 @@ struct GoalsView: View {
                 filterChip(id: "budget", label: store.isThai ? "คุมงบ" : "Budgets")
                 Spacer()
             }
-
-            let standaloneBudgets: [KuraBudget] = (goalFilter == "goal") ? [] : store.state.budgets
 
             // Budget Display Mode Toggle
             if goalFilter != "goal" && (!budgetPockets.isEmpty || !standaloneBudgets.isEmpty) {
@@ -268,27 +272,49 @@ struct GoalsView: View {
                 }
             }
 
-            if filteredGoalBudgetPockets.isEmpty && standaloneBudgets.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "target")
-                        .font(.largeTitle)
-                        .foregroundStyle(store.accentColor.opacity(0.7))
-                    Text(store.isThai ? "ยังไม่มีเป้าหมายหรือวงเงินคุมงบ" : "No goals or budgets yet")
-                        .font(store.appFont(size: 14, weight: .semibold))
-                    Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือคุมงบรายจ่าย" : "Tap + Add to create a savings goal or budget")
-                        .font(store.appFont(size: 12, weight: .regular))
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(28)
-                .kuraCardGlass(cornerRadius: 18)
-            } else {
-                ForEach(filteredGoalBudgetPockets) { pocket in
-                    goalOrBudgetCard(pocket)
-                }
-                ForEach(standaloneBudgets) { budget in
-                    standaloneBudgetCard(budget)
-                }
+        }
+        .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+
+        if filteredGoalBudgetPockets.isEmpty && standaloneBudgets.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "target")
+                    .font(.largeTitle)
+                    .foregroundStyle(store.accentColor.opacity(0.7))
+                Text(store.isThai ? "ยังไม่มีเป้าหมายหรือวงเงินคุมงบ" : "No goals or budgets yet")
+                    .font(store.appFont(size: 14, weight: .semibold))
+                Text(store.isThai ? "กด + เพิ่ม เพื่อตั้งเป้าหมายออมหรือคุมงบรายจ่าย" : "Tap + Add to create a savings goal or budget")
+                    .font(store.appFont(size: 12, weight: .regular))
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(28)
+            .kuraCardGlass(cornerRadius: 18)
+            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 14, trailing: 16))
+        } else {
+            ForEach(filteredGoalBudgetPockets) { pocket in
+                goalOrBudgetCard(pocket)
+                    .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+            }
+            ForEach(standaloneBudgets) { budget in
+                standaloneBudgetCard(budget)
+                    .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            pendingDeleteBudget = budget
+                        } label: {
+                            Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        Button { editingBudget = budget } label: {
+                            Label(store.isThai ? "แก้ไขงบประมาณ" : "Edit Budget", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            pendingDeleteBudget = budget
+                        } label: {
+                            Label(store.isThai ? "ลบงบประมาณ" : "Delete", systemImage: "trash")
+                        }
+                    }
             }
         }
     }
@@ -481,6 +507,7 @@ struct GoalsView: View {
 
     // MARK: - Sub-tab 2: Portfolio DCA (Option C)
 
+    @ViewBuilder
     private var portfolioSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             // Range selector 3M / 1Y / All
@@ -612,92 +639,105 @@ struct GoalsView: View {
                 .kuraCardGlass(cornerRadius: 22)
             }
 
-            // DCA Records List with click-anywhere edit + inline pencil/trash
-            VStack(alignment: .leading, spacing: 8) {
-                Text(store.isThai ? "ประวัติการลงทุน" : "DCA Records")
-                    .font(store.appFont(size: 17, weight: .bold))
+        }
+        .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 14, trailing: 16))
 
-                if filteredPortfolio.isEmpty {
-                    Text(store.isThai ? "ยังไม่มีรายการลงทุน กด + เพิ่ม เพื่อเริ่มบันทึก" : "No DCA records yet")
-                        .font(store.appFont(size: 14, weight: .regular))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(24)
-                        .kuraCardGlass(cornerRadius: 20)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(filteredPortfolio.enumerated()), id: \.element.id) { idx, item in
-                            KuraSwipeToDeleteRow(
-                                deleteLabel: store.isThai ? "ลบ" : "Delete",
-                                onDelete: { pendingDeletePortfolio = item }
-                            ) {
-                                Button {
-                                    editingPortfolio = item
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Text(item.symbol)
-                                            .font(store.appFont(size: 12, weight: .bold))
-                                            .foregroundStyle(store.accentColor)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 6)
-                                            .background(store.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        Text(store.isThai ? "ประวัติการลงทุน" : "DCA Records")
+            .font(store.appFont(size: 17, weight: .bold))
+            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
 
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.name)
-                                                .font(store.appFont(size: 14.5, weight: .semibold))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(2)
-                                                .multilineTextAlignment(.leading)
-                                            Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((item.note?.isEmpty == false) ? " · \(item.note!)" : ""))
-                                                .font(store.appFont(size: 11, weight: .regular))
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        let diff = item.currentValue - item.cost
-                                        let pct = item.cost > 0 ? (diff / item.cost) * 100.0 : 0
-                                        let gainColor: Color = diff == 0 ? .secondary : (diff > 0 ? Color(hex: "#10B981") : Color.red)
-                                        VStack(alignment: .trailing, spacing: 2) {
-                                            Text(KuraDateHelper.formatMoney(item.currentValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                                .font(store.appFont(size: 14, weight: .bold))
-                                                .monospacedDigit()
-                                                .foregroundStyle(Color.primary)
-                                            HStack(spacing: 4) {
-                                                Text((store.isThai ? "ทุน " : "Cost ") + KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                                    .font(store.appFont(size: 10, weight: .medium))
-                                                    .foregroundStyle(.secondary)
-                                                if abs(diff) > 0.005 {
-                                                    Text(String(format: "%@%.1f%%", diff >= 0 ? "+" : "", pct))
-                                                        .font(store.appFont(size: 10, weight: .bold))
-                                                        .foregroundStyle(gainColor)
-                                                }
-                                            }
-                                        }
-                                        KuraChevron()
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 13)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button { editingPortfolio = item } label: {
-                                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
-                                    }
-                                    Button(role: .destructive) {
-                                        pendingDeletePortfolio = item
-                                    } label: {
-                                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
-                                    }
-                                }
-                            }
+        if filteredPortfolio.isEmpty {
+            Text(store.isThai ? "ยังไม่มีรายการลงทุน กด + เพิ่ม เพื่อเริ่มบันทึก" : "No DCA records yet")
+                .font(store.appFont(size: 14, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(24)
+                .kuraCardGlass(cornerRadius: 20)
+                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+        } else {
+            ForEach(Array(filteredPortfolio.enumerated()), id: \.element.id) { idx, item in
+                let isFirst = (idx == 0)
+                let isLast = (idx == filteredPortfolio.count - 1)
+                Button {
+                    editingPortfolio = item
+                } label: {
+                    HStack(spacing: 12) {
+                        Text(item.symbol)
+                            .font(store.appFont(size: 12, weight: .bold))
+                            .foregroundStyle(store.accentColor)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(store.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                            if idx < filteredPortfolio.count - 1 {
-                                Divider().padding(.leading, 56)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.name)
+                                .font(store.appFont(size: 14.5, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Text(KuraDateHelper.displayDateHeader(item.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                                .font(store.appFont(size: 11.5, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            if let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                                Text(note)
+                                    .font(store.appFont(size: 11, weight: .regular))
+                                    .foregroundStyle(Color.secondary.opacity(0.82))
+                                    .lineLimit(1)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        let diff = item.currentValue - item.cost
+                        let pct = item.cost > 0 ? (diff / item.cost) * 100.0 : 0
+                        let gainColor: Color = diff == 0 ? .secondary : (diff > 0 ? Color(hex: "#10B981") : Color.red)
+                        HStack(spacing: 8) {
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text(KuraDateHelper.formatMoney(item.currentValue, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                    .font(store.appFont(size: 14.5, weight: .bold))
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(Color.primary)
+                                HStack(spacing: 4) {
+                                    Text((store.isThai ? "ทุน " : "Cost ") + KuraDateHelper.formatMoney(item.cost, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                        .font(store.appFont(size: 10, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                    if abs(diff) > 0.005 {
+                                        Text(String(format: "%@%.1f%%", diff >= 0 ? "+" : "", pct))
+                                            .font(store.appFont(size: 10, weight: .bold))
+                                            .foregroundStyle(gainColor)
+                                    }
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                            }
+                            KuraChevron()
+                        }
                     }
-                    .kuraCardGlass(cornerRadius: 20)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 13)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button { editingPortfolio = item } label: {
+                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        pendingDeletePortfolio = item
+                    } label: {
+                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                    }
+                }
+                .kuraGroupedCardRow(isFirst: isFirst, isLast: isLast, cornerRadius: 20, scheme: scheme)
+                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 14 : 0, trailing: 16))
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) {
+                        pendingDeletePortfolio = item
+                    } label: {
+                        Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                    }
                 }
             }
         }
@@ -751,6 +791,8 @@ struct PortfolioEditorSheet: View {
                     dismiss()
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มรายการลงทุน DCA" : "Add DCA Entry") : (store.isThai ? "แก้ไขรายการลงทุน" : "Edit DCA Entry"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -889,6 +931,8 @@ struct UnifiedGoalBudgetEditorSheet: View {
             }
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editingBudget == nil ? (store.isThai ? "เพิ่มเป้าหมาย / งบ" : "New Goal or Budget") : (store.isThai ? "แก้ไขงบประมาณ" : "Edit Budget"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

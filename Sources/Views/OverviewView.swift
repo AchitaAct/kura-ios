@@ -126,24 +126,80 @@ struct OverviewView: View {
                 )
 
                 ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 20) {
-                            Color.clear.frame(height: 0).id("home_top_anchor")
-                            groundedEditorialHero
-                            quickActionRow
-                            if !store.state.presets.isEmpty {
-                                quickPresetsRow
-                            }
-                            pocketsSection
-                            expandableBillsDrawer
-                            expandableDebtsDrawer
-                            activitySection
+                    List {
+                        Color.clear
+                            .frame(height: 2)
+                            .id("home_top_anchor")
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+
+                        groundedEditorialHero
+                            .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 18, trailing: 16))
+
+                        quickActionRow
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16))
+
+                        if !store.state.presets.isEmpty {
+                            quickPresetsRow
+                                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16))
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 2)
-                        .padding(.bottom, 108)
+
+                        pocketsSection
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16))
+
+                        expandableBillsDrawer
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16))
+
+                        expandableDebtsDrawer
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 18, trailing: 16))
+
+                        activityHeaderAndFilters
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+
+                        if activityMode == 0 {
+                            if groupedByDate.isEmpty {
+                                Text(store.isThai ? "ไม่พบรายการในช่วงนี้" : "No transactions found")
+                                    .font(store.appFont(size: 14, weight: .regular))
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(24)
+                                    .kuraCardGlass(cornerRadius: 18)
+                                    .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 14, trailing: 16))
+                            } else {
+                                ForEach(groupedByDate, id: \.date) { group in
+                                    dailyHeaderRow(dateStr: group.date, txs: group.txs)
+                                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+
+                                    ForEach(Array(group.txs.enumerated()), id: \.element.id) { idx, tx in
+                                        let isLast = (idx == group.txs.count - 1)
+                                        transactionRow(tx)
+                                            .kuraGroupedCardRow(
+                                                isFirst: false,
+                                                isLast: isLast,
+                                                cornerRadius: 18,
+                                                scheme: scheme
+                                            )
+                                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 14 : 0, trailing: 16))
+                                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                                Button(role: .destructive) {
+                                                    pendingDeleteTx = tx
+                                                } label: {
+                                                    Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                                                }
+                                            }
+                                    }
+                                }
+                            }
+                        }
+
+                        Color.clear
+                            .frame(height: 92)
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.hidden)
                     .scrollDismissesKeyboard(.interactively)
+                    .clipped()
                     .onChange(of: popToTopTrigger) { _, _ in
                         withAnimation(.easeInOut(duration: 0.25)) {
                             proxy.scrollTo("home_top_anchor", anchor: .top)
@@ -1113,7 +1169,7 @@ struct OverviewView: View {
 
     // MARK: - 5. Activity Section (Native iOS 26 Segmented Picker: List | Calendar)
 
-    private var activitySection: some View {
+    private var activityHeaderAndFilters: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(store.isThai ? "ความเคลื่อนไหว" : "Activity")
@@ -1232,20 +1288,7 @@ struct OverviewView: View {
                     }
                 }
 
-                if groupedByDate.isEmpty {
-                    Text(store.isThai ? "ไม่พบรายการในช่วงนี้" : "No transactions found")
-                        .font(store.appFont(size: 14, weight: .regular))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(24)
-                        .kuraCardGlass(cornerRadius: 18)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(groupedByDate, id: \.date) { group in
-                            dailyTimelineGroup(dateStr: group.date, txs: group.txs)
-                        }
-                    }
-                }
+
             }
         }
     }
@@ -1263,98 +1306,91 @@ struct OverviewView: View {
         return (KuraDateHelper.weekdayShortLabel(from: d, isThai: store.isThai), dayNum, false)
     }
 
-    private func dailyTimelineGroup(dateStr: String, txs: [KuraTransaction]) -> some View {
+    private func dailyHeaderRow(dateStr: String, txs: [KuraTransaction]) -> some View {
         let parts = dailyTimelineParts(dateStr)
         let dayExpense = txs.filter { $0.type == "expense" }.reduce(0) { $0 + $1.amount }
         let dayIncome = txs.filter { $0.type == "income" }.reduce(0) { $0 + $1.amount }
         let transferCount = txs.filter { $0.type == "transfer" }.count
+        let headerShape = UnevenRoundedRectangle(
+            topLeadingRadius: 18,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: 18,
+            style: .continuous
+        )
 
-        return HStack(alignment: .top, spacing: 10) {
-            // Left Vertical Date Rail (MeowJot-inspired clean day badge)
-            VStack(spacing: 2) {
-                Text(parts.weekday)
-                    .font(store.appFont(size: 11, weight: parts.isToday ? .bold : .medium))
-                    .foregroundStyle(parts.isToday ? store.accentColor : Color.secondary)
-                    .lineLimit(1)
-                Text(parts.dayNum)
-                    .font(store.appFont(size: 18, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(parts.isToday ? Color.white : Color.primary)
-                    .frame(width: 34, height: 34)
-                    .background(
-                        Circle().fill(parts.isToday ? store.accentColor : KuraPalette.card(for: scheme))
-                    )
-                    .overlay(
-                        Circle().strokeBorder(parts.isToday ? Color.clear : Color.primary.opacity(0.08), lineWidth: 0.8)
-                    )
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(width: 1.5)
-                    .frame(maxHeight: .infinity)
-                    .padding(.top, 4)
+        return HStack(alignment: .center, spacing: 10) {
+            Text(parts.dayNum)
+                .font(store.appFont(size: 14, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(parts.isToday ? Color.white : Color.primary)
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle().fill(parts.isToday ? store.accentColor : Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
+                )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(parts.weekday)
+                        .font(store.appFont(size: 12, weight: .bold))
+                        .foregroundStyle(parts.isToday ? store.accentColor : Color.primary)
+                    Text("·")
+                        .foregroundStyle(Color.secondary)
+                    Text(KuraDateHelper.displayDateHeader(dateStr, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                        .font(store.appFont(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.secondary)
+                }
+                if transferCount > 0 {
+                    Text(store.isThai ? "โอนย้าย \(transferCount) รายการ" : "\(transferCount) transfer(s)")
+                        .font(store.appFont(size: 10.5, weight: .regular))
+                        .foregroundStyle(Color.blue.opacity(0.85))
+                }
             }
-            .frame(width: 44)
 
-            // Right Side: Daily Summary Header + Transactions Card
-            VStack(spacing: 0) {
-                // Daily Summary Header
-                HStack(alignment: .center, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(KuraDateHelper.displayDateHeader(dateStr, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
-                            .font(store.appFont(size: 11.5, weight: .semibold))
-                            .foregroundStyle(Color.secondary)
-                        if transferCount > 0 {
-                            Text(store.isThai ? "โอนย้าย \(transferCount) รายการ" : "\(transferCount) transfer(s)")
-                                .font(store.appFont(size: 10.5, weight: .regular))
-                                .foregroundStyle(Color.blue.opacity(0.85))
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        if dayExpense > 0 || (dayIncome == 0 && transferCount > 0) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(dayExpense > 0 ? Color.red.opacity(0.85) : Color.secondary)
-                                Text(KuraDateHelper.formatMoney(dayExpense, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(store.appFont(size: 13, weight: .bold))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundStyle(dayExpense > 0 ? Color.primary : Color.secondary)
-                            }
-                        }
-                        if dayIncome > 0 {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.down")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(Color.green)
-                                Text("+" + KuraDateHelper.formatMoney(dayIncome, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                    .font(store.appFont(size: 12, weight: .bold))
-                                    .monospacedDigit()
-                                    .contentTransition(.numericText())
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundStyle(Color.green)
-                            }
-                        }
+            Spacer(minLength: 4)
+
+            VStack(alignment: .trailing, spacing: 2) {
+                if dayExpense > 0 || (dayIncome == 0 && transferCount > 0) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(dayExpense > 0 ? Color.red.opacity(0.85) : Color.secondary)
+                        Text(KuraDateHelper.formatMoney(dayExpense, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 13, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(dayExpense > 0 ? Color.primary : Color.secondary)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
-
-                Divider()
-
-                ForEach(Array(txs.enumerated()), id: \.element.id) { idx, tx in
-                    transactionRow(tx)
-                    if idx < txs.count - 1 {
-                        Divider().padding(.leading, 50)
+                if dayIncome > 0 {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color.green)
+                        Text("+" + KuraDateHelper.formatMoney(dayIncome, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 12, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(Color.green)
                     }
                 }
             }
-            .kuraCardGlass(cornerRadius: 18)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            ZStack {
+                headerShape.fill(KuraPalette.card(for: scheme))
+                headerShape.fill(Color.primary.opacity(scheme == .dark ? 0.05 : 0.035))
+            }
+        )
+        .clipShape(headerShape)
+        .overlay(alignment: .bottom) {
+            Divider()
         }
     }
 
@@ -1368,89 +1404,88 @@ struct OverviewView: View {
             ? "\(store.pocketName(for: tx.pocketId)) → \(store.pocketName(for: tx.toPocketId))"
             : store.pocketName(for: tx.pocketId)
 
-        return KuraSwipeToDeleteRow(
-            deleteLabel: store.isThai ? "ลบ" : "Delete",
-            onDelete: { pendingDeleteTx = tx }
-        ) {
+        return Button {
+            editingTx = tx
+        } label: {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(iconColor.opacity(0.14))
+                    .frame(width: 36, height: 36)
+                    .overlay(
+                        Image(systemName: iconName)
+                            .font(store.appFont(size: 12, weight: .bold))
+                            .foregroundStyle(iconColor)
+                    )
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tx.title)
+                        .font(store.appFont(size: 14.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    HStack(spacing: 4) {
+                        Text(pocketSubtitle)
+                            .lineLimit(1)
+                        if let timeStr {
+                            Text("· \(timeStr)")
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .font(store.appFont(size: 11.5, weight: .regular))
+                    .foregroundStyle(.secondary)
+
+                    if let note = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                        Text(note)
+                            .font(store.appFont(size: 11, weight: .regular))
+                            .foregroundStyle(Color.secondary.opacity(0.82))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 8) {
+                    Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(store.appFont(size: 14.5, weight: .bold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
+
+                    KuraChevron()
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
             Button {
                 editingTx = tx
             } label: {
-                HStack(spacing: 12) {
-                    Circle()
-                        .fill(iconColor.opacity(0.14))
-                        .frame(width: 36, height: 36)
-                        .overlay(
-                            Image(systemName: iconName)
-                                .font(store.appFont(size: 12, weight: .bold))
-                                .foregroundStyle(iconColor)
-                        )
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(tx.title)
-                            .font(store.appFont(size: 14.5, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                        HStack(spacing: 4) {
-                            Text(pocketSubtitle)
-                                .lineLimit(1)
-                            if let timeStr {
-                                Text("· \(timeStr)")
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            if let note = tx.note, !note.isEmpty {
-                                Text("· \(note)")
-                                    .lineLimit(1)
-                            }
-                        }
-                        .font(store.appFont(size: 11.5, weight: .regular))
-                        .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    HStack(spacing: 8) {
-                        Text((isInc ? "+" : (isTrf ? "" : "-")) + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                            .font(store.appFont(size: 14.5, weight: .bold))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(isInc ? Color.green : (isTrf ? Color.blue : Color.primary))
-
-                        KuraChevron()
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
-                .contentShape(Rectangle())
+                Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
             }
-            .buttonStyle(.plain)
-            .contextMenu {
-                Button {
-                    editingTx = tx
-                } label: {
-                    Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
-                }
-                Button {
-                    let txType = KuraTxType(rawValue: tx.type) ?? .expense
-                    store.logTransaction(
-                        title: tx.title,
-                        amount: tx.amount,
-                        type: txType,
-                        pocketId: tx.pocketId,
-                        toPocketId: tx.toPocketId,
-                        date: Date(),
-                        note: tx.note
-                    )
-                } label: {
-                    Label(store.isThai ? "ทำซ้ำรายการวันนี้" : "Duplicate Today", systemImage: "doc.on.doc")
-                }
-                Divider()
-                Button(role: .destructive) {
-                    pendingDeleteTx = tx
-                } label: {
-                    Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
-                }
+            Button {
+                let txType = KuraTxType(rawValue: tx.type) ?? .expense
+                store.logTransaction(
+                    title: tx.title,
+                    amount: tx.amount,
+                    type: txType,
+                    pocketId: tx.pocketId,
+                    toPocketId: tx.toPocketId,
+                    date: Date(),
+                    note: tx.note
+                )
+            } label: {
+                Label(store.isThai ? "ทำซ้ำรายการวันนี้" : "Duplicate Today", systemImage: "doc.on.doc")
+            }
+            Divider()
+            Button(role: .destructive) {
+                pendingDeleteTx = tx
+            } label: {
+                Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
             }
         }
     }
@@ -1595,6 +1630,8 @@ struct QuickPresetEditorForm: View {
             }
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มปุ่มลัด" : "New Preset") : (store.isThai ? "แก้ไขปุ่มลัด" : "Edit Preset"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

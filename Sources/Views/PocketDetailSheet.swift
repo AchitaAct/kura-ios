@@ -24,7 +24,7 @@ struct PocketDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            List {
                 if let pocket {
                     let pColor = Color(hex: pocket.color)
                     let goalT = pocket.goalTarget ?? 0
@@ -159,120 +159,132 @@ struct PocketDetailSheet: View {
                             }
                         }
 
-                        if showHistoryList {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text(store.isThai ? "ประวัติรายการในกระเป๋านี้" : "Pocket History")
-                                        .font(store.appFont(size: 17, weight: .bold))
-                                    Spacer()
-                                    Text("\(pocketTxs.count)")
-                                        .font(store.appFont(size: 12, weight: .regular))
-                                        .foregroundStyle(.secondary)
-                                }
+                    }
+                    .kuraPlainListRow(insets: EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
 
-                                if pocketTxs.isEmpty {
-                                    Text(store.isThai ? "ยังไม่มีรายการในกระเป๋านี้" : "No transactions in this pocket yet")
-                                        .font(store.appFont(size: 14, weight: .regular))
-                                        .foregroundStyle(.secondary)
-                                        .padding(20)
-                                        .frame(maxWidth: .infinity)
-                                        .kuraCardGlass(cornerRadius: 20)
-                                } else {
-                                    let displayedTxs = showAllHistory ? pocketTxs : Array(pocketTxs.prefix(40))
-                                    VStack(spacing: 0) {
-                                        ForEach(Array(displayedTxs.enumerated()), id: \.element.id) { idx, tx in
-                                            KuraSwipeToDeleteRow(
-                                                deleteLabel: store.isThai ? "ลบ" : "Delete",
-                                                onDelete: { pendingDeleteTx = tx }
-                                            ) {
-                                                Button {
-                                                    editingTx = tx
-                                                } label: {
-                                                    HStack(spacing: 12) {
-                                                        Circle()
-                                                            .fill(tx.type == "income" ? Color.green.opacity(0.18) : (tx.type == "transfer" ? Color.blue.opacity(0.18) : Color.red.opacity(0.16)))
-                                                            .frame(width: 36, height: 36)
-                                                            .overlay(
-                                                                Image(systemName: tx.type == "income" ? "arrow.down.left" : (tx.type == "transfer" ? "arrow.left.arrow.right" : "arrow.up.right"))
-                                                                    .font(store.appFont(size: 12, weight: .bold))
-                                                                    .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .red))
-                                                            )
-                                                        VStack(alignment: .leading, spacing: 3) {
-                                                            Text(tx.title)
-                                                                .font(store.appFont(size: 14.5, weight: .medium))
-                                                                .foregroundStyle(.primary)
-                                                                .lineLimit(2)
-                                                                .multilineTextAlignment(.leading)
-                                                            Text(KuraDateHelper.displayDateHeader(tx.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra) + ((tx.note?.isEmpty == false) ? " · \(tx.note!)" : ""))
-                                                                .font(store.appFont(size: 11.5, weight: .regular))
-                                                                .foregroundStyle(.secondary)
-                                                                .lineLimit(1)
-                                                        }
-                                                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if showHistoryList {
+                        HStack {
+                            Text(store.isThai ? "ประวัติรายการในกระเป๋านี้" : "Pocket History")
+                                .font(store.appFont(size: 17, weight: .bold))
+                            Spacer()
+                            Text("\(pocketTxs.count)")
+                                .font(store.appFont(size: 12, weight: .regular))
+                                .foregroundStyle(.secondary)
+                        }
+                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 8, trailing: 16))
 
-                                                        let txPrefix: String = {
-                                                            if tx.type == "income" { return "+" }
-                                                            if tx.type == "expense" { return "-" }
-                                                            if tx.toPocketId == pocketId { return "+" }
-                                                            if let signed = tx.signedAmount, tx.toPocketId == nil { return signed >= 0 ? "+" : "-" }
-                                                            return "-"
-                                                        }()
-                                                        HStack(spacing: 8) {
-                                                            Text(txPrefix + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                                                .font(store.appFont(size: 14.5, weight: .semibold))
-                                                                .monospacedDigit()
-                                                                .contentTransition(.numericText())
-                                                                .lineLimit(1)
-                                                                .fixedSize(horizontal: true, vertical: false)
-                                                                .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
-                                                            KuraChevron()
-                                                        }
-                                                    }
-                                                    .padding(.horizontal, 14)
-                                                    .padding(.vertical, 13)
-                                                    .contentShape(Rectangle())
-                                                }
-                                                .buttonStyle(.plain)
-                                                .contextMenu {
-                                                    Button {
-                                                        editingTx = tx
-                                                    } label: {
-                                                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
-                                                    }
-                                                    Button(role: .destructive) {
-                                                        pendingDeleteTx = tx
-                                                    } label: {
-                                                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
-                                                    }
-                                                }
-                                            }
-
-                                            if idx < displayedTxs.count - 1 {
-                                                Divider().padding(.leading, 54)
+                        if pocketTxs.isEmpty {
+                            Text(store.isThai ? "ยังไม่มีรายการในกระเป๋านี้" : "No transactions in this pocket yet")
+                                .font(store.appFont(size: 14, weight: .regular))
+                                .foregroundStyle(.secondary)
+                                .padding(20)
+                                .frame(maxWidth: .infinity)
+                                .kuraCardGlass(cornerRadius: 20)
+                                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
+                        } else {
+                            let displayedTxs = showAllHistory ? pocketTxs : Array(pocketTxs.prefix(40))
+                            let hasShowAll = (!showAllHistory && pocketTxs.count > 40)
+                            ForEach(Array(displayedTxs.enumerated()), id: \.element.id) { idx, tx in
+                                let isFirst = (idx == 0)
+                                let isLast = (idx == displayedTxs.count - 1 && !hasShowAll)
+                                Button {
+                                    editingTx = tx
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Circle()
+                                            .fill(tx.type == "income" ? Color.green.opacity(0.18) : (tx.type == "transfer" ? Color.blue.opacity(0.18) : Color.red.opacity(0.16)))
+                                            .frame(width: 36, height: 36)
+                                            .overlay(
+                                                Image(systemName: tx.type == "income" ? "arrow.down.left" : (tx.type == "transfer" ? "arrow.left.arrow.right" : "arrow.up.right"))
+                                                    .font(store.appFont(size: 12, weight: .bold))
+                                                    .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .red))
+                                            )
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(tx.title)
+                                                .font(store.appFont(size: 14.5, weight: .medium))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(2)
+                                                .multilineTextAlignment(.leading)
+                                            Text(KuraDateHelper.displayDateHeader(tx.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                                                .font(store.appFont(size: 11.5, weight: .regular))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                            if let note = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                                                Text(note)
+                                                    .font(store.appFont(size: 11, weight: .regular))
+                                                    .foregroundStyle(Color.secondary.opacity(0.82))
+                                                    .lineLimit(1)
                                             }
                                         }
-                                        if !showAllHistory && pocketTxs.count > 40 {
-                                            Divider()
-                                            Button {
-                                                withAnimation(.easeInOut(duration: 0.2)) { showAllHistory = true }
-                                            } label: {
-                                                Text(store.isThai ? "ดูทั้งหมด (\(pocketTxs.count) รายการ)" : "Show All (\(pocketTxs.count))")
-                                                    .font(store.appFont(size: 13, weight: .semibold))
-                                                    .foregroundStyle(store.accentColor)
-                                                    .frame(maxWidth: .infinity)
-                                                    .padding(.vertical, 11)
-                                            }
-                                            .buttonStyle(.plain)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                        let txPrefix: String = {
+                                            if tx.type == "income" { return "+" }
+                                            if tx.type == "expense" { return "-" }
+                                            if tx.toPocketId == pocketId { return "+" }
+                                            if let signed = tx.signedAmount, tx.toPocketId == nil { return signed >= 0 ? "+" : "-" }
+                                            return "-"
+                                        }()
+                                        HStack(spacing: 8) {
+                                            Text(txPrefix + KuraDateHelper.formatMoney(tx.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                                .font(store.appFont(size: 14.5, weight: .semibold))
+                                                .monospacedDigit()
+                                                .contentTransition(.numericText())
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .foregroundStyle(tx.type == "income" ? .green : (tx.type == "transfer" ? .blue : .primary))
+                                            KuraChevron()
                                         }
                                     }
-                                    .kuraCardGlass(cornerRadius: 20)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 13)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button {
+                                        editingTx = tx
+                                    } label: {
+                                        Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
+                                    }
+                                    Button(role: .destructive) {
+                                        pendingDeleteTx = tx
+                                    } label: {
+                                        Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
+                                    }
+                                }
+                                .kuraGroupedCardRow(isFirst: isFirst, isLast: isLast, cornerRadius: 20, scheme: scheme)
+                                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 20 : 0, trailing: 16))
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        pendingDeleteTx = tx
+                                    } label: {
+                                        Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                                    }
+                                }
+                            }
+
+                            if hasShowAll {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) { showAllHistory = true }
+                                } label: {
+                                    Text(store.isThai ? "ดูทั้งหมด (\(pocketTxs.count) รายการ)" : "Show All (\(pocketTxs.count))")
+                                        .font(store.appFont(size: 13, weight: .semibold))
+                                        .foregroundStyle(store.accentColor)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 12)
+                                }
+                                .buttonStyle(.plain)
+                                .kuraGroupedCardRow(isFirst: false, isLast: true, cornerRadius: 20, scheme: scheme)
+                                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 20, trailing: 16))
                             }
                         }
                     }
-                    .padding(16)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
             .background(KuraAmbientBackdrop())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(pocket?.name ?? (store.isThai ? "กระเป๋าเงิน" : "Pocket"))
@@ -427,6 +439,8 @@ struct PocketEditorSheet: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มกระเป๋าใหม่" : "New Pocket") : (store.isThai ? "แก้ไขกระเป๋า" : "Edit Pocket"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

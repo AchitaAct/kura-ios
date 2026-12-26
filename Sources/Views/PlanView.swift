@@ -66,19 +66,22 @@ struct PlanView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 12) {
-                        switch section {
-                        case 0: billsSection
-                        case 1: shoppingSection
-                        case 2: debtsSection
-                        default: historySection
-                        }
+                List {
+                    switch section {
+                    case 0: billsSection
+                    case 1: shoppingSection
+                    case 2: debtsSection
+                    default: historySection
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    .padding(.bottom, 28)
+                    Color.clear
+                        .frame(height: 92)
+                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
+                .scrollDismissesKeyboard(.interactively)
+                .clipped()
             }
         }
         // Bill Sheets
@@ -227,9 +230,10 @@ struct PlanView: View {
         }
     }
 
+    @ViewBuilder
     private var billsSection: some View {
         let curMonth = KuraDateHelper.currentMonthKey()
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     planFilterChip(active: billFilter == "all", title: store.isThai ? "ทั้งหมด" : "All") { billFilter = "all" }
@@ -299,34 +303,31 @@ struct PlanView: View {
                 }
             }
 
-            if groupedBills.isEmpty {
-                emptyPlanCard(store.isThai ? "ยังไม่มีรายการบิลในหมวดนี้" : "No bills in this category")
-            } else {
-                ForEach(groupedBills, id: \.key) { group in
-                    let groupTotal = group.bills.reduce(0) { $0 + $1.amount }
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("\(group.title) (\(group.bills.count))")
-                                .font(store.appFont(size: 13, weight: .bold))
-                                .foregroundStyle(Color.secondary)
-                            Spacer()
-                            Text(KuraDateHelper.formatMoney(groupTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                .font(store.appFont(size: 12, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(Color.secondary)
-                        }
-                        .padding(.horizontal, 4)
-                        .padding(.top, 2)
+        }
+        .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
 
-                        ForEach(group.bills) { bill in
-                            let isPaid = bill.lastPaidMonth == curMonth
-                            KuraSwipeToDeleteRow(
-                                deleteLabel: store.isThai ? "ลบ" : "Delete",
-                                cornerRadius: 18,
-                                onDelete: {
-                                    pendingDeleteKind = "bill"; pendingDeleteId = bill.id; pendingDeleteLabel = bill.name
-                                }
-                            ) {
+        if groupedBills.isEmpty {
+            emptyPlanCard(store.isThai ? "ยังไม่มีรายการบิลในหมวดนี้" : "No bills in this category")
+                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+        } else {
+            ForEach(groupedBills, id: \.key) { group in
+                let groupTotal = group.bills.reduce(0) { $0 + $1.amount }
+                HStack {
+                    Text("\(group.title) (\(group.bills.count))")
+                        .font(store.appFont(size: 13, weight: .bold))
+                        .foregroundStyle(Color.secondary)
+                    Spacer()
+                    Text(KuraDateHelper.formatMoney(groupTotal, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                        .font(store.appFont(size: 12, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.secondary)
+                }
+                .padding(.horizontal, 4)
+                .padding(.top, 4)
+                .kuraPlainListRow(insets: EdgeInsets(top: 4, leading: 16, bottom: 6, trailing: 16))
+
+                ForEach(group.bills) { bill in
+                    let isPaid = bill.lastPaidMonth == curMonth
                                 VStack(alignment: .leading, spacing: 10) {
                                     Button {
                                         editingBill = bill
@@ -423,9 +424,14 @@ struct PlanView: View {
                                         Label(store.isThai ? "ลบบิล" : "Delete", systemImage: "trash")
                                     }
                                 }
-                            }
-                        }
-                    }
+                                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    Button(role: .destructive) {
+                                        pendingDeleteKind = "bill"; pendingDeleteId = bill.id; pendingDeleteLabel = bill.name
+                                    } label: {
+                                        Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                                    }
+                                }
                 }
             }
         }
@@ -454,30 +460,25 @@ struct PlanView: View {
         }
     }
 
+    @ViewBuilder
     private var shoppingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !shoppingCategories.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        planFilterChip(active: shoppingFilter == "all", title: store.isThai ? "ทั้งหมด" : "All") { shoppingFilter = "all" }
-                        ForEach(shoppingCategories, id: \.self) { cat in
-                            planFilterChip(active: shoppingFilter == cat, title: cat) { shoppingFilter = cat }
-                        }
+        if !shoppingCategories.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    planFilterChip(active: shoppingFilter == "all", title: store.isThai ? "ทั้งหมด" : "All") { shoppingFilter = "all" }
+                    ForEach(shoppingCategories, id: \.self) { cat in
+                        planFilterChip(active: shoppingFilter == cat, title: cat) { shoppingFilter = cat }
                     }
                 }
             }
+            .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
+        }
 
-            if filteredShopping.isEmpty {
-                emptyPlanCard(store.isThai ? "ยังไม่มีรายการของอยากได้" : "No shopping items yet")
-            } else {
-                ForEach(filteredShopping) { item in
-                    KuraSwipeToDeleteRow(
-                        deleteLabel: store.isThai ? "ลบ" : "Delete",
-                        cornerRadius: 18,
-                        onDelete: {
-                            pendingDeleteKind = "shopping"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
-                        }
-                    ) {
+        if filteredShopping.isEmpty {
+            emptyPlanCard(store.isThai ? "ยังไม่มีรายการของอยากได้" : "No shopping items yet")
+                .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+        } else {
+            ForEach(filteredShopping) { item in
                     VStack(alignment: .leading, spacing: 10) {
                         // Row 1: Checkmark + Full-Width Title + Fixed Price
                         HStack(alignment: .top, spacing: 10) {
@@ -517,8 +518,11 @@ struct PlanView: View {
                                 .fixedSize()
                         }
 
-                        // Row 2: Compact Badge Only (long notes stay inside Detail Sheet — zero overflow!)
+                        // Row 2: Compact Badge Only (tap badge area or chevron to edit)
                         HStack(spacing: 8) {
+                            Button {
+                                editingShopping = item
+                            } label: {
                             HStack(spacing: 6) {
                                 if let prio = item.priority, !prio.isEmpty {
                                     Text(prio)
@@ -545,6 +549,9 @@ struct PlanView: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .clipped()
+                            .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
 
                             if !item.bought {
                                 Button {
@@ -567,8 +574,6 @@ struct PlanView: View {
                     }
                     .padding(15)
                     .kuraCardGlass(cornerRadius: 18)
-                    .contentShape(Rectangle())
-                    .onTapGesture { editingShopping = item }
                     .contextMenu {
                         Button { editingShopping = item } label: {
                             Label(store.isThai ? "แก้ไขรายการ" : "Edit", systemImage: "pencil")
@@ -585,8 +590,14 @@ struct PlanView: View {
                             Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                         }
                     }
+                    .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button(role: .destructive) {
+                            pendingDeleteKind = "shopping"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                        } label: {
+                            Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                        }
                     }
-                }
             }
         }
     }
@@ -605,36 +616,30 @@ struct PlanView: View {
         }
     }
 
+    @ViewBuilder
     private var debtsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 5 Exact Kura v4 Debt Filters
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    planFilterChip(active: debtFilter == "all", title: store.isThai ? "ทั้งหมด" : "All") { debtFilter = "all" }
-                    planFilterChip(active: debtFilter == "owe", title: store.isThai ? "หนี้ค้างจ่าย" : "Owe") { debtFilter = "owe" }
-                    planFilterChip(active: debtFilter == "installment", title: store.isThai ? "ผ่อนชำระ" : "Installment") { debtFilter = "installment" }
-                    planFilterChip(active: debtFilter == "owed", title: store.isThai ? "รอรับคืน" : "Receivable") { debtFilter = "owed" }
-                    planFilterChip(active: debtFilter == "settled", title: store.isThai ? "ปิดยอดแล้ว" : "Settled") { debtFilter = "settled" }
-                }
+        // 5 Exact Kura v4 Debt Filters
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                planFilterChip(active: debtFilter == "all", title: store.isThai ? "ทั้งหมด" : "All") { debtFilter = "all" }
+                planFilterChip(active: debtFilter == "owe", title: store.isThai ? "หนี้ค้างจ่าย" : "Owe") { debtFilter = "owe" }
+                planFilterChip(active: debtFilter == "installment", title: store.isThai ? "ผ่อนชำระ" : "Installment") { debtFilter = "installment" }
+                planFilterChip(active: debtFilter == "owed", title: store.isThai ? "รอรับคืน" : "Receivable") { debtFilter = "owed" }
+                planFilterChip(active: debtFilter == "settled", title: store.isThai ? "ปิดยอดแล้ว" : "Settled") { debtFilter = "settled" }
             }
+        }
+        .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 10, trailing: 16))
 
-            if filteredDebts.isEmpty {
-                emptyPlanCard(store.isThai ? "ไม่มีรายการหนี้สินในหมวดนี้" : "No debts in this filter")
-            } else {
-                ForEach(filteredDebts) { debt in
-                    let isOwed = debt.direction == "receivable"
-                    let accent: Color = debt.isSettled
-                        ? Color.secondary
-                        : (isOwed ? Color(hex: "#10B981") : (debt.isInstallment ? Color(hex: "#F59E0B") : Color.red))
-                    let progress = debt.amount > 0 ? min(1.0, max(0.0, debt.paid / debt.amount)) : 1.0
-
-                    KuraSwipeToDeleteRow(
-                        deleteLabel: store.isThai ? "ลบ" : "Delete",
-                        cornerRadius: 18,
-                        onDelete: {
-                            pendingDeleteKind = "debt"; pendingDeleteId = debt.id; pendingDeleteLabel = debt.name
-                        }
-                    ) {
+        if filteredDebts.isEmpty {
+            emptyPlanCard(store.isThai ? "ไม่มีรายการหนี้สินในหมวดนี้" : "No debts in this filter")
+                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+        } else {
+            ForEach(filteredDebts) { debt in
+                let isOwed = debt.direction == "receivable"
+                let accent: Color = debt.isSettled
+                    ? Color.secondary
+                    : (isOwed ? Color(hex: "#10B981") : (debt.isInstallment ? Color(hex: "#F59E0B") : Color.red))
+                let progress = debt.amount > 0 ? min(1.0, max(0.0, debt.paid / debt.amount)) : 1.0
                         VStack(alignment: .leading, spacing: 10) {
                             Button {
                                 quickActionDebt = debt
@@ -714,14 +719,21 @@ struct PlanView: View {
                                 Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                             }
                         }
-                    }
-                }
+                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                pendingDeleteKind = "debt"; pendingDeleteId = debt.id; pendingDeleteLabel = debt.name
+                            } label: {
+                                Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                            }
+                        }
             }
         }
     }
 
     // MARK: - 3. Purchase History Section
 
+    @ViewBuilder
     private var historySection: some View {
         let validHistory = store.state.purchaseHistory.filter { item in
             let nm = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -730,41 +742,34 @@ struct PlanView: View {
         let totalBuy = validHistory.reduce(0) { $0 + $1.price }
         let totalSell = validHistory.reduce(0) { $0 + ($1.sellPrice ?? 0) }
         let netCost = totalBuy - totalSell
-
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                historyKPI(title: store.isThai ? "ยอดซื้อรวม" : "Bought", val: totalBuy, color: .primary)
-                historyKPI(title: store.isThai ? "ขายต่อได้" : "Sold", val: totalSell, color: .green)
-                historyKPI(title: store.isThai ? "ต้นทุนสุทธิ" : "Net", val: netCost, color: store.accentColor)
+        let sortedHistory = validHistory.enumerated().sorted { a, b in
+            let da = KuraDateHelper.parsedDate(from: a.element.date)
+            let db = KuraDateHelper.parsedDate(from: b.element.date)
+            switch (da, db) {
+            case let (d1?, d2?):
+                if d1 != d2 { return d1 > d2 }
+                return a.offset < b.offset
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return a.offset < b.offset
             }
+        }.map { $0.element }
 
-            let sortedHistory = validHistory.enumerated().sorted { a, b in
-                let da = KuraDateHelper.parsedDate(from: a.element.date)
-                let db = KuraDateHelper.parsedDate(from: b.element.date)
-                switch (da, db) {
-                case let (d1?, d2?):
-                    if d1 != d2 { return d1 > d2 }
-                    return a.offset < b.offset
-                case (_?, nil):
-                    return true
-                case (nil, _?):
-                    return false
-                case (nil, nil):
-                    return a.offset < b.offset
-                }
-            }.map { $0.element }
-            if sortedHistory.isEmpty {
-                emptyPlanCard(store.isThai ? "ยังไม่มีประวัติการซื้อ-ขาย" : "No purchase history yet")
-            } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(sortedHistory) { item in
-                        KuraSwipeToDeleteRow(
-                            deleteLabel: store.isThai ? "ลบ" : "Delete",
-                            cornerRadius: 18,
-                            onDelete: {
-                                pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
-                            }
-                        ) {
+        HStack(spacing: 8) {
+            historyKPI(title: store.isThai ? "ยอดซื้อรวม" : "Bought", val: totalBuy, color: .primary)
+            historyKPI(title: store.isThai ? "ขายต่อได้" : "Sold", val: totalSell, color: .green)
+            historyKPI(title: store.isThai ? "ต้นทุนสุทธิ" : "Net", val: netCost, color: store.accentColor)
+        }
+        .kuraPlainListRow(insets: EdgeInsets(top: 6, leading: 16, bottom: 12, trailing: 16))
+
+        if sortedHistory.isEmpty {
+            emptyPlanCard(store.isThai ? "ยังไม่มีประวัติการซื้อ-ขาย" : "No purchase history yet")
+                .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 12, trailing: 16))
+        } else {
+            ForEach(sortedHistory) { item in
                             Button {
                                 editingHistory = item
                             } label: {
@@ -835,9 +840,14 @@ struct PlanView: View {
                                     Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                                 }
                             }
-                        }
-                    }
-                }
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    pendingDeleteKind = "purchase"; pendingDeleteId = item.id; pendingDeleteLabel = item.name
+                                } label: {
+                                    Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                                }
+                            }
             }
         }
     }
@@ -1071,7 +1081,9 @@ struct DebtQuickActionSheet: View {
                         }
                     }
                 }
-                .navigationTitle(store.isThai ? "จัดการหนี้สินด่วน" : "Debt Quick Action")
+                .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
+            .navigationTitle(store.isThai ? "จัดการหนี้สินด่วน" : "Debt Quick Action")
                 .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
             .navigationBarTitleDisplayMode(.inline)
@@ -1149,6 +1161,8 @@ struct BillEditorSheet: View {
                     TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มบิลใหม่" : "New Bill") : (store.isThai ? "แก้ไขบิล" : "Edit Bill"))
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
@@ -1231,6 +1245,8 @@ struct ShoppingEditorSheet: View {
                 }
                 TextField(store.isThai ? "รายละเอียด / สเปก" : "Spec / Note", text: $note)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มของอยากได้" : "New Shopping Item") : (store.isThai ? "แก้ไขรายการช้อปปิ้ง" : "Edit Item"))
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
@@ -1297,6 +1313,8 @@ struct DebtEditorSheet: View {
                 }
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มหนี้สิน" : "New Debt") : (store.isThai ? "แก้ไขหนี้สิน" : "Edit Debt"))
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())
@@ -1399,6 +1417,8 @@ struct PurchaseHistoryEditorSheet: View {
                 }
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มประวัติการซื้อ" : "New Purchase Record") : (store.isThai ? "แก้ไขประวัติการซื้อ" : "Edit Record"))
             .scrollContentBackground(.hidden)
             .background(KuraAmbientBackdrop())

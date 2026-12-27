@@ -32,6 +32,7 @@ struct SettingsView: View {
     @State private var isAuthenticating: Bool = false
     @State private var showSignOutConfirm: Bool = false
     @State private var pendingRestoreMeta: KuraLocalBackupMeta? = nil
+    @State private var pendingDeleteBackupMeta: KuraLocalBackupMeta? = nil
 
     var body: some View {
         NavigationStack(path: $navPath) {
@@ -270,6 +271,22 @@ struct SettingsView: View {
                 }
             }
             .presentationDetents([.large])
+        }
+        .alert(
+            store.isThai ? "ยืนยันลบไฟล์สำรองนี้?" : "Delete Backup Snapshot?",
+            isPresented: Binding(get: { pendingDeleteBackupMeta != nil }, set: { if !$0 { pendingDeleteBackupMeta = nil } })
+        ) {
+            Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteBackupMeta = nil }
+            Button(store.isThai ? "ลบ" : "Delete", role: .destructive) {
+                if let meta = pendingDeleteBackupMeta {
+                    store.deleteLocalBackup(meta)
+                }
+                pendingDeleteBackupMeta = nil
+            }
+        } message: {
+            if let meta = pendingDeleteBackupMeta {
+                Text(meta.reason)
+            }
         }
         .alert(
             store.isThai ? "ยืนยันกู้คืนข้อมูลสำรอง?" : "Restore Backup Snapshot?",
@@ -576,7 +593,7 @@ struct SettingsView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
-                    SecureField(store.isThai ? "รหัส PIN (ถ้ามี)" : "PIN (optional)", text: $store.gasPIN)
+                    SecureField(store.isThai ? "รหัสผ่านเสริม Apps Script (ถ้ามี)" : "Optional Script Passcode", text: $store.gasPIN)
 
                     Button {
                         Task {
@@ -617,8 +634,8 @@ struct SettingsView: View {
             } footer: {
                 if store.hasFirebaseCloudSync && store.sheetSyncEnabled {
                     Text(store.isThai
-                         ? "ลิงก์ Sheet และรหัส PIN จะถูกบันทึกผูกไว้กับบัญชีของคุณโดยอัตโนมัติ"
-                         : "Your Sheet URL and PIN are automatically saved to your signed-in account.")
+                         ? "ลิงก์ Google Sheet จะถูกบันทึกผูกไว้กับบัญชีของคุณโดยอัตโนมัติ"
+                         : "Your Google Sheet URL is automatically saved to your signed-in account.")
                 }
             }
         }
@@ -870,11 +887,12 @@ struct SettingsView: View {
                             .foregroundStyle(store.accentColor)
                             .buttonStyle(.plain)
                         }
-                    }
-                    .onDelete { offsets in
-                        let targets = offsets.compactMap { $0 < store.localBackups.count ? store.localBackups[$0] : nil }
-                        for meta in targets {
-                            store.deleteLocalBackup(meta)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                pendingDeleteBackupMeta = meta
+                            } label: {
+                                Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
+                            }
                         }
                     }
                 }

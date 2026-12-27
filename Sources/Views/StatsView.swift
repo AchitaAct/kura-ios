@@ -5,6 +5,7 @@ struct StatsView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
+    var popToTopTrigger: Int = 0
     var onOpenQuickLog: (KuraTxType) -> Void
 
     @State private var selectedMonthKey: String = KuraDateHelper.currentMonthKey()
@@ -143,19 +144,30 @@ struct StatsView: View {
                     onPrimaryAction: { onOpenQuickLog(.expense) }
                 )
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 18) {
-                        periodBar
-                        kpiRow
-                        modeSwitcherCard
-                        if !showAllTime {
-                            topChangedPocketsCard
+                ScrollViewReader { proxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            Color.clear.frame(height: 0).id("statsTop")
+                            periodBar
+                            kpiRow
+                            modeSwitcherCard
+                            if !showAllTime {
+                                topChangedPocketsCard
+                            }
+                            sixMonthTrendCard
                         }
-                        sixMonthTrendCard
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 108)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 108)
+                    .refreshable {
+                        await store.pullFromGoogleSheet()
+                    }
+                    .onChange(of: popToTopTrigger) { _, _ in
+                        withAnimation(.snappy) {
+                            proxy.scrollTo("statsTop", anchor: .top)
+                        }
+                    }
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .clipped()

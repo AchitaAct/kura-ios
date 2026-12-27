@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class KuraStore: ObservableObject {
@@ -257,6 +258,7 @@ final class KuraStore: ObservableObject {
 
     func showSyncToast(_ message: String) {
         syncToastTask?.cancel()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
             syncToastMessage = message
         }
@@ -528,8 +530,41 @@ final class KuraStore: ObservableObject {
         }
     }
 
+    /// Extracts exact lowercase `#hashtag` tokens split on `#`, whitespace, and punctuation.
+    static func extractHashtags(from text: String) -> Set<String> {
+        var tags = Set<String>()
+        var current: String? = nil
+        let stopChars = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.;:!?()[]{}\"'"))
+        for scalar in text.unicodeScalars {
+            if scalar == "#" {
+                if let c = current, c.count > 1 { tags.insert(c.lowercased()) }
+                current = "#"
+            } else if let c = current {
+                if stopChars.contains(scalar) {
+                    if c.count > 1 { tags.insert(c.lowercased()) }
+                    current = nil
+                } else {
+                    current = c + String(scalar)
+                }
+            }
+        }
+        if let c = current, c.count > 1 { tags.insert(c.lowercased()) }
+        return tags
+    }
+
     var visiblePockets: [KuraPocket] {
         state.pockets.filter { !($0.hidden ?? false) }
+    }
+
+    /// Returns all visible pockets, plus `currentId` if editing an older record linked to a hidden pocket.
+    func selectablePockets(including currentId: String? = nil) -> [KuraPocket] {
+        var result = visiblePockets
+        if let cid = currentId, !cid.isEmpty,
+           !result.contains(where: { $0.id == cid }),
+           let hiddenMatch = state.pockets.first(where: { $0.id == cid }) {
+            result.append(hiddenMatch)
+        }
+        return result
     }
 
     var totalBalance: Double {
@@ -1228,6 +1263,15 @@ final class KuraStore: ObservableObject {
             value: value
         )
         state.splitRules.append(rule)
+        persistAndMaybePush()
+    }
+
+    func updateSplitRule(id: String, pocketId: String, mode: String, value: Double) {
+        guard !pocketId.isEmpty, value > 0,
+              let idx = state.splitRules.firstIndex(where: { $0.id == id }) else { return }
+        state.splitRules[idx].pocketId = pocketId
+        state.splitRules[idx].mode = mode
+        state.splitRules[idx].value = value
         persistAndMaybePush()
     }
 

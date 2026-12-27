@@ -1318,7 +1318,7 @@ struct OverviewView: View {
 
                     Menu {
                         Button(store.isThai ? "ทุกกระเป๋า" : "All Pockets") { filterPocketId = "all" }
-                        ForEach(store.state.pockets) { p in
+                        ForEach(store.visiblePockets) { p in
                             Button(p.name) { filterPocketId = p.id }
                         }
                     } label: {
@@ -1745,7 +1745,7 @@ struct QuickPresetEditorForm: View {
                 }
                 .pickerStyle(.segmented)
                 Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
-                    ForEach(store.state.pockets) { p in
+                    ForEach(store.selectablePockets(including: pocketId)) { p in
                         Text(p.name).tag(p.id)
                     }
                 }

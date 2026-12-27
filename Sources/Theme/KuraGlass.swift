@@ -198,7 +198,7 @@ struct KuraAmbientBackdrop: View {
 }
 
 /// Real Apple iOS 26 Liquid Glass Top Header Bar with GlassEffectContainer:
-/// [Torii Kura ●]  ...  [Sync] [? Guide] [Eye] [+ บันทึก]
+/// [Torii Kura ●]  ...  [Eye] [+ บันทึก] (Pull-to-Refresh replaces Sync; Guide lives in Settings)
 struct KuraTopHeaderBar: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
@@ -209,7 +209,7 @@ struct KuraTopHeaderBar: View {
     var onPrimaryAction: (() -> Void)? = nil
     var extraIcon: String? = nil
     var onExtraAction: (() -> Void)? = nil
-    var showGuideButton: Bool = true
+    var showGuideButton: Bool = false
 
     @State private var showGuideSheet: Bool = false
 
@@ -261,20 +261,6 @@ struct KuraTopHeaderBar: View {
             }
 
             Spacer(minLength: 4)
-
-            if store.hasCloudSync {
-                Button {
-                    Task { await store.pullFromGoogleSheet() }
-                } label: {
-                    Image(systemName: store.isSyncing ? "arrow.triangle.2.circlepath" : "arrow.clockwise")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
-                        .kuraLiquidCircle(interactive: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.isThai ? "ซิงก์ข้อมูล" : "Sync")
-            }
 
             if showGuideButton {
                 Button {
@@ -722,6 +708,8 @@ struct KuraSafeToSpendSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .background(KuraAmbientBackdrop())
             .navigationTitle(store.isThai ? "ตั้งค่าใช้ได้ปลอดภัย" : "Safe-to-Spend Settings")
             .navigationBarTitleDisplayMode(.inline)

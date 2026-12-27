@@ -10,6 +10,9 @@ struct RootTabView: View {
     @State private var showSplitIncome: Bool = false
 
     @State private var homePopTrigger: Int = 0
+    @State private var statsPopTrigger: Int = 0
+    @State private var goalsPopTrigger: Int = 0
+    @State private var planPopTrigger: Int = 0
     @State private var settingsPopTrigger: Int = 0
 
     private var tabSelectionBinding: Binding<Int> {
@@ -17,8 +20,14 @@ struct RootTabView: View {
             get: { selectedTab },
             set: { newTab in
                 if newTab == selectedTab {
-                    if newTab == 0 { homePopTrigger += 1 }
-                    if newTab == 4 { settingsPopTrigger += 1 }
+                    switch newTab {
+                    case 0: homePopTrigger += 1
+                    case 1: statsPopTrigger += 1
+                    case 2: goalsPopTrigger += 1
+                    case 3: planPopTrigger += 1
+                    case 4: settingsPopTrigger += 1
+                    default: break
+                    }
                 } else {
                     selectedTab = newTab
                 }
@@ -52,19 +61,19 @@ struct RootTabView: View {
                     Label(store.isThai ? "ภาพรวม" : "Home", systemImage: "house.fill")
                 }
 
-                StatsView(onOpenQuickLog: { type in quickLogType = type })
+                StatsView(popToTopTrigger: statsPopTrigger, onOpenQuickLog: { type in quickLogType = type })
                     .tag(1)
                     .tabItem {
                         Label(store.isThai ? "สรุป" : "Summary", systemImage: "chart.pie.fill")
                     }
 
-                GoalsView()
+                GoalsView(popToTopTrigger: goalsPopTrigger)
                     .tag(2)
                     .tabItem {
                         Label(store.isThai ? "เป้าหมาย" : "Goals", systemImage: "target")
                     }
 
-                PlanView(section: $planSection)
+                PlanView(section: $planSection, popToTopTrigger: planPopTrigger)
                     .tag(3)
                     .tabItem {
                         Label(store.isThai ? "วางแผน" : "Plan", systemImage: "doc.text.fill")

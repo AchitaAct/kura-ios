@@ -5,6 +5,8 @@ struct GoalsView: View {
     @EnvironmentObject private var store: KuraStore
     @Environment(\.colorScheme) private var scheme
 
+    var popToTopTrigger: Int = 0
+
     @State private var mainTab: Int = 0 // 0 = Goals & Budgets, 1 = Portfolio DCA
     @State private var goalFilter: String = "all" // "all" | "goal" | "budget"
     @State private var budgetDisplayMode: String = "spent" // "spent" | "remaining"
@@ -20,11 +22,11 @@ struct GoalsView: View {
     @State private var pendingDeleteBudget: KuraBudget? = nil
 
     private var goalPockets: [KuraPocket] {
-        store.state.pockets.filter { ($0.goalTarget ?? 0) > 0 || $0.role == "goal" }
+        store.visiblePockets.filter { ($0.goalTarget ?? 0) > 0 || $0.role == "goal" }
     }
 
     private var budgetPockets: [KuraPocket] {
-        store.state.pockets.filter { ($0.budgetLimit ?? 0) > 0 || $0.role == "budget" }
+        store.visiblePockets.filter { ($0.budgetLimit ?? 0) > 0 || $0.role == "budget" }
     }
 
     private var filteredGoalBudgetPockets: [KuraPocket] {
@@ -167,21 +169,35 @@ struct GoalsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
-                List {
-                    if mainTab == 0 {
-                        goalsAndBudgetsSection
-                    } else {
-                        portfolioSection
+                ScrollViewReader { proxy in
+                    List {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("goalsTop")
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        if mainTab == 0 {
+                            goalsAndBudgetsSection
+                        } else {
+                            portfolioSection
+                        }
+                        Color.clear
+                            .frame(height: 92)
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
-                    Color.clear
-                        .frame(height: 92)
-                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable {
+                        await store.pullFromGoogleSheet()
+                    }
+                    .onChange(of: popToTopTrigger) { _, _ in
+                        withAnimation(.snappy) {
+                            proxy.scrollTo("goalsTop", anchor: .top)
+                        }
+                    }
+                    .clipped()
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .clipped()
             }
         }
         .sheet(isPresented: $showAddUnified) {

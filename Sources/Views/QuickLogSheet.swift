@@ -39,10 +39,18 @@ struct QuickLogSheet: View {
         Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0
     }
 
+    private func hasExactTag(_ tag: String) -> Bool {
+        let lower = tag.lowercased()
+        return KuraStore.extractHashtags(from: note).contains { $0.lowercased() == lower }
+    }
+
     private func toggleTagInNote(_ tag: String) {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.lowercased().contains(tag.lowercased()) {
-            let parts = trimmed.split(separator: " ").map(String.init).filter { $0.lowercased() != tag.lowercased() }
+        let lower = tag.lowercased()
+        if hasExactTag(tag) {
+            let parts = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init).filter { token in
+                token.lowercased() != lower
+            }
             note = parts.joined(separator: " ")
         } else {
             note = trimmed.isEmpty ? tag : "\(trimmed) \(tag)"
@@ -187,7 +195,7 @@ struct QuickLogSheet: View {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 7) {
                                         ForEach(store.allHashtags, id: \.self) { tag in
-                                            let isSelected = note.lowercased().contains(tag.lowercased())
+                                            let isSelected = hasExactTag(tag)
                                             let tagColor = store.colorHex(forHashtag: tag).map { Color(hex: $0) } ?? store.accentColor
                                             Button {
                                                 toggleTagInNote(tag)
@@ -380,7 +388,7 @@ struct QuickLogSheet: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(store.state.pockets) { p in
+                    ForEach(store.selectablePockets(including: selection.wrappedValue)) { p in
                         let active = selection.wrappedValue == p.id
                         let pColor = Color(hex: p.color)
                         Button {

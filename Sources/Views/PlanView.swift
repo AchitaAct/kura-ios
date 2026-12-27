@@ -6,6 +6,7 @@ struct PlanView: View {
 
     /// Exact Kura Web v4 order: 0 = บิล, 1 = ช้อปปิ้ง, 2 = หนี้สิน, 3 = ประวัติ
     @Binding var section: Int
+    var popToTopTrigger: Int = 0
 
     // Filters & Sorting
     @State private var billFilter: String = "all" // "all" | "monthly" | "yearly" | "other"
@@ -66,22 +67,36 @@ struct PlanView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
 
-                List {
-                    switch section {
-                    case 0: billsSection
-                    case 1: shoppingSection
-                    case 2: debtsSection
-                    default: historySection
+                ScrollViewReader { proxy in
+                    List {
+                        Color.clear
+                            .frame(height: 0)
+                            .id("planTop")
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                        switch section {
+                        case 0: billsSection
+                        case 1: shoppingSection
+                        case 2: debtsSection
+                        default: historySection
+                        }
+                        Color.clear
+                            .frame(height: 92)
+                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
-                    Color.clear
-                        .frame(height: 92)
-                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .scrollIndicators(.hidden)
+                    .scrollDismissesKeyboard(.interactively)
+                    .refreshable {
+                        await store.pullFromGoogleSheet()
+                    }
+                    .onChange(of: popToTopTrigger) { _, _ in
+                        withAnimation(.snappy) {
+                            proxy.scrollTo("planTop", anchor: .top)
+                        }
+                    }
+                    .clipped()
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
-                .clipped()
             }
         }
         // Bill Sheets
@@ -977,7 +992,7 @@ struct PayBillConfirmSheet: View {
                 Section(store.isThai ? "เลือกกระเป๋าที่จะตัดเงิน" : "Pocket to Deduct") {
                     Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
                         Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
-                        ForEach(store.state.pockets) { p in
+                        ForEach(store.selectablePockets(including: pocketId)) { p in
                             Text(p.name).tag(p.id)
                         }
                     }
@@ -1040,7 +1055,7 @@ struct ShoppingBoughtConfirmSheet: View {
                     Toggle(store.isThai ? "บันทึกลงประวัติการซื้อ" : "Add to Purchase History", isOn: $addToHistory)
                     Picker(store.isThai ? "หักจากกระเป๋าเงิน" : "Deduct from Pocket", selection: $pocketId) {
                         Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
-                        ForEach(store.state.pockets) { p in
+                        ForEach(store.selectablePockets(including: pocketId)) { p in
                             Text(p.name).tag(p.id)
                         }
                     }
@@ -1173,7 +1188,7 @@ struct DebtQuickActionSheet: View {
 
                             Picker(store.isThai ? "กระเป๋าเงินที่จะตัด / รับ" : "Pocket", selection: $pocketId) {
                                 Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not affect pocket)").tag("")
-                                ForEach(store.state.pockets) { p in
+                                ForEach(store.selectablePockets(including: pocketId)) { p in
                                     Text(p.name).tag(p.id)
                                 }
                             }
@@ -1439,7 +1454,7 @@ struct BillEditorSheet: View {
                 Section(store.isThai ? "กระเป๋าเงิน & หมายเหตุ" : "Pocket & Note") {
                     Picker(store.isThai ? "หักจากกระเป๋า (ค่าเริ่มต้น)" : "Default Pocket", selection: $pocketId) {
                         Text(store.isThai ? "ไม่เลือก (ถามทุกครั้ง / ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
-                        ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
+                        ForEach(store.selectablePockets(including: pocketId)) { p in Text(p.name).tag(p.id) }
                     }
                     TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
                         .lineLimit(2...)
@@ -1546,7 +1561,7 @@ struct ShoppingEditorSheet: View {
                 .pickerStyle(.segmented)
                 Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
                     Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
-                    ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
+                    ForEach(store.selectablePockets(including: pocketId)) { p in Text(p.name).tag(p.id) }
                 }
                 TextField(store.isThai ? "รายละเอียด / สเปก" : "Spec / Note", text: $note, axis: .vertical)
                     .lineLimit(2...)
@@ -1626,7 +1641,7 @@ struct DebtEditorSheet: View {
                 .pickerStyle(.segmented)
                 Picker(store.isThai ? "กระเป๋าที่เกี่ยวข้อง" : "Pocket", selection: $pocketId) {
                     Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
-                    ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
+                    ForEach(store.selectablePockets(including: pocketId)) { p in Text(p.name).tag(p.id) }
                 }
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
                     .lineLimit(2...)

@@ -776,7 +776,8 @@ struct PortfolioEditorSheet: View {
                 DatePicker(store.isThai ? "วันที่ลงทุน" : "Date", selection: $date, displayedComponents: .date)
                     .environment(\.locale, Locale(identifier: store.isThai ? "th_TH" : "en_US"))
                     .environment(\.calendar, Calendar(identifier: (store.isThai && store.useBuddhistEra) ? .buddhist : .gregorian))
-                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
+                    .lineLimit(2...)
 
                 if let editing {
                     Section {

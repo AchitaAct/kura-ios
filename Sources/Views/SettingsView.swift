@@ -433,7 +433,7 @@ struct SettingsView: View {
                         }
 
                         Text(store.hasCloudSync
-                             ? (store.isThai ? "บัญชีนี้จดจำลิงก์ Google Sheet, รหัส PIN และสำรองข้อมูลอัตโนมัติเมื่อเปลี่ยนเครื่อง" : "Automatically saves your Sheet URL, PIN, and backups across devices.")
+                             ? (store.isThai ? "บัญชีนี้จดจำลิงก์ Google Sheet และสำรองข้อมูลอัตโนมัติเมื่อเปลี่ยนเครื่อง" : "Automatically saves your Sheet URL and cloud backups across devices.")
                              : (store.isThai ? "ข้อมูลกระเป๋า รายการ บิล และเป้าหมายของคุณจะถูกสำรองขึ้นคลาวด์อัตโนมัติ แม้ไม่ได้ใช้ Google Sheet" : "Your pockets, transactions, bills, and goals are automatically backed up to the cloud — no Google Sheet required."))
                             .font(store.appFont(size: 12, weight: .regular))
                             .foregroundStyle(Color.secondary)

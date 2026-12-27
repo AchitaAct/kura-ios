@@ -77,12 +77,18 @@ struct OverviewView: View {
                 return false
             }
             if let tag = selectedTag {
-                let hay = (tx.title + " " + (tx.note ?? "")).lowercased()
-                if !hay.contains(tag.lowercased()) { return false }
+                let targetTag = tag.lowercased()
+                let tokens = (tx.title + " " + (tx.note ?? ""))
+                    .split(whereSeparator: { $0.isWhitespace || ",.;:!?()[]{}\"'".contains($0) })
+                    .map { $0.lowercased() }
+                if !tokens.contains(targetTag) { return false }
             }
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if !q.isEmpty {
-                let hay = (tx.title + " " + (tx.note ?? "") + " " + store.pocketName(for: tx.pocketId)).lowercased()
+                let toName = tx.toPocketId.map { store.pocketName(for: $0) } ?? ""
+                let amtInt = String(Int(tx.amount))
+                let amtDec = String(format: "%.2f", tx.amount)
+                let hay = (tx.title + " " + (tx.note ?? "") + " " + store.pocketName(for: tx.pocketId) + " " + toName + " " + amtInt + " " + amtDec).lowercased()
                 if !hay.contains(q) { return false }
             }
             return true

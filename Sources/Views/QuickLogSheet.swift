@@ -159,7 +159,7 @@ struct QuickLogSheet: View {
                                 .font(store.appFont(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
                             TextField(store.isThai ? "รายละเอียดเพิ่มเติม หรือใส่ #แท็ก..." : "Additional details or #tags...", text: $note, axis: .vertical)
-                                .lineLimit(3...6)
+                                .lineLimit(3...)
                                 .font(store.appFont(size: 14, weight: .regular))
                                 .padding(.horizontal, 13)
                                 .padding(.vertical, 11)

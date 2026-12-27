@@ -69,6 +69,7 @@ final class KuraStore: ObservableObject {
         didSet { UserDefaults.standard.set(fontDesignStyle, forKey: "kura_font_design") }
     }
     @Published var customTags: [KuraCustomTag] = []
+    @Published var hiddenTags: Set<String> = []
     /// "horizontal" | "stack" | "list"
     @Published var pocketViewStyle: String {
         didSet { UserDefaults.standard.set(pocketViewStyle, forKey: "kura_pocket_view") }
@@ -157,6 +158,9 @@ final class KuraStore: ObservableObject {
         if let tagData = UserDefaults.standard.data(forKey: "kura_custom_tags"),
            let decodedTags = try? JSONDecoder().decode([KuraCustomTag].self, from: tagData) {
             self.customTags = decodedTags
+        }
+        if let hiddenArr = UserDefaults.standard.stringArray(forKey: "kura_hidden_tags") {
+            self.hiddenTags = Set(hiddenArr.map { $0.lowercased() })
         }
         self.pocketViewStyle = UserDefaults.standard.string(forKey: "kura_pocket_view") ?? "horizontal"
         self.sheetSyncEnabled = UserDefaults.standard.object(forKey: "kura_sheet_sync_enabled") as? Bool ?? !savedURL.isEmpty
@@ -299,9 +303,32 @@ final class KuraStore: ObservableObject {
         persistAndMaybePush()
     }
 
+    private func saveHiddenTags() {
+        UserDefaults.standard.set(Array(hiddenTags), forKey: "kura_hidden_tags")
+    }
+
+    func hideDerivedTag(_ rawTag: String) {
+        let clean = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        let normalized = (clean.hasPrefix("#") ? clean : "#" + clean).lowercased()
+        hiddenTags.insert(normalized)
+        saveHiddenTags()
+        // Also remove if it existed in customTags
+        let bare = String(normalized.dropFirst())
+        if customTags.contains(where: { $0.name.lowercased() == bare }) {
+            customTags.removeAll { $0.name.lowercased() == bare }
+            hasPendingIntentionalDeletion = true
+            saveCustomTags()
+        }
+    }
+
     func addCustomTag(name: String, colorHex: String) {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
         guard !cleaned.isEmpty else { return }
+        let normalized = ("#" + cleaned).lowercased()
+        if hiddenTags.remove(normalized) != nil {
+            saveHiddenTags()
+        }
         if !customTags.contains(where: { $0.name.lowercased() == cleaned.lowercased() }) {
             customTags.append(KuraCustomTag(id: "tag_" + UUID().uuidString.prefix(8), name: cleaned, colorHex: colorHex))
             saveCustomTags()
@@ -311,13 +338,22 @@ final class KuraStore: ObservableObject {
     func updateCustomTag(id: String, name: String, colorHex: String) {
         let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "#", with: "")
         guard !cleaned.isEmpty, let idx = customTags.firstIndex(where: { $0.id == id }) else { return }
+        let normalized = ("#" + cleaned).lowercased()
+        if hiddenTags.remove(normalized) != nil {
+            saveHiddenTags()
+        }
         customTags[idx].name = cleaned
         customTags[idx].colorHex = colorHex
         saveCustomTags()
     }
 
     func deleteCustomTag(id: String) {
+        if let existing = customTags.first(where: { $0.id == id }) {
+            hiddenTags.insert(existing.hashtag.lowercased())
+            saveHiddenTags()
+        }
         customTags.removeAll { $0.id == id }
+        hasPendingIntentionalDeletion = true
         saveCustomTags()
     }
 
@@ -504,15 +540,22 @@ final class KuraStore: ObservableObject {
     func historicalBalance(forMonthKey mk: String) -> Double {
         let cur = KuraDateHelper.currentMonthKey()
         if mk >= cur { return totalBalance }
+        let visibleIds = Set(visiblePockets.map { $0.id })
         var bal = totalBalance
         for tx in state.txs {
             let txMonth = KuraDateHelper.monthKey(from: tx.date)
-            if txMonth > mk {
-                if tx.type == "income" {
-                    bal -= tx.amount
-                } else if tx.type == "expense" {
-                    bal += tx.amount
-                } else if tx.type == "transfer", (tx.toPocketId?.isEmpty ?? true), let signed = tx.signedAmount {
+            guard txMonth > mk else { continue }
+            if tx.type == "income" {
+                if visibleIds.contains(tx.pocketId) { bal -= tx.amount }
+            } else if tx.type == "expense" {
+                if visibleIds.contains(tx.pocketId) { bal += tx.amount }
+            } else if tx.type == "transfer" {
+                if let toId = tx.toPocketId, !toId.isEmpty {
+                    let fromVis = visibleIds.contains(tx.pocketId)
+                    let toVis = visibleIds.contains(toId)
+                    if fromVis && !toVis { bal += tx.amount }
+                    else if !fromVis && toVis { bal -= tx.amount }
+                } else if visibleIds.contains(tx.pocketId), let signed = tx.signedAmount {
                     bal -= signed
                 }
             }
@@ -564,18 +607,12 @@ final class KuraStore: ObservableObject {
     }
 
     /// Clean #hashtag extractor: excludes pure numeric tags (#1, #2250112938), installment codes, and #สลิป.
-    var allHashtags: [String] {
+    /// Tags extracted from past transaction notes that are not in customTags and not hidden.
+    var derivedTransactionHashtags: [String] {
+        let customSet = Set(customTags.map { $0.hashtag.lowercased() })
+        let ignored: Set<String> = ["#สลิป", "#slip", "#ref", "#id"]
         var seen = Set<String>()
         var result: [String] = []
-        for ct in customTags {
-            let h = ct.hashtag
-            let lower = h.lowercased()
-            if !h.isEmpty && !seen.contains(lower) {
-                seen.insert(lower)
-                result.append(h)
-            }
-        }
-        let ignored: Set<String> = ["#สลิป", "#slip", "#ref", "#id"]
         for tx in sortedTxs {
             let combined = tx.title + " " + (tx.note ?? "")
             let words = combined.components(separatedBy: CharacterSet.whitespacesAndNewlines)
@@ -584,10 +621,31 @@ final class KuraStore: ObservableObject {
                 let body = String(tag.dropFirst())
                 let lower = tag.lowercased()
                 let isNumericOnly = !body.isEmpty && body.allSatisfy { $0.isNumber || $0 == "/" || $0 == "-" }
-                if body.count >= 2 && !isNumericOnly && !ignored.contains(lower) && !seen.contains(lower) {
+                if body.count >= 2 && !isNumericOnly && !ignored.contains(lower) && !hiddenTags.contains(lower) && !customSet.contains(lower) && !seen.contains(lower) {
                     seen.insert(lower)
                     result.append(tag)
                 }
+            }
+        }
+        return result
+    }
+
+    var allHashtags: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for ct in customTags {
+            let h = ct.hashtag
+            let lower = h.lowercased()
+            if !h.isEmpty && !hiddenTags.contains(lower) && !seen.contains(lower) {
+                seen.insert(lower)
+                result.append(h)
+            }
+        }
+        for tag in derivedTransactionHashtags {
+            let lower = tag.lowercased()
+            if !seen.contains(lower) {
+                seen.insert(lower)
+                result.append(tag)
             }
         }
         return Array(result.prefix(12))
@@ -612,6 +670,8 @@ final class KuraStore: ObservableObject {
             guard tx.type == "expense" else { return false }
             if cycle.contains("week") || cycle.contains("สัปดาห์") {
                 guard tx.date >= weekStartISO && tx.date <= todayISO else { return false }
+            } else if cycle.contains("year") || cycle.contains("annual") || cycle.contains("ปี") {
+                guard String(tx.date.prefix(4)) == String(currentMonth.prefix(4)) else { return false }
             } else {
                 guard KuraDateHelper.monthKey(from: tx.date) == currentMonth else { return false }
             }
@@ -1266,7 +1326,7 @@ final class KuraStore: ObservableObject {
         let bill = state.bills[idx]
         state.bills[idx].lastPaidMonth = KuraDateHelper.currentMonthKey()
         refreshBillNotificationsIfEnabled()
-        if let pid = pocketId ?? bill.pocketId ?? state.pockets.first?.id {
+        if let pid = pocketId ?? bill.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id {
             logTransaction(title: bill.name, amount: bill.amount, type: .expense, pocketId: pid, note: "Bill")
         } else {
             persistAndMaybePush()
@@ -1361,7 +1421,7 @@ final class KuraStore: ObservableObject {
             state.purchaseHistory.insert(hist, at: 0)
         }
         if deductFromPocket && item.amount > 0 {
-            if let pid = pocketId ?? item.pocketId ?? state.pockets.first?.id {
+            if let pid = pocketId ?? item.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id {
                 logTransaction(title: item.name, amount: item.amount, type: .expense, pocketId: pid, note: "Shopping")
                 return
             }
@@ -1507,7 +1567,17 @@ final class KuraStore: ObservableObject {
         let applied = min(debt.remaining, paymentAmount)
         guard applied > 0 else { return }
         state.debts[idx].paid += applied
-        if affectPocket, let pid = pocketId ?? debt.pocketId ?? state.pockets.first?.id {
+        let resolvedPid = pocketId ?? debt.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id
+        var hist = state.debts[idx].history ?? []
+        hist.insert(KuraDebtPayment(
+            date: KuraDateHelper.todayISO(),
+            amount: applied,
+            kind: "pay",
+            pocketId: affectPocket ? resolvedPid : nil,
+            note: nil
+        ), at: 0)
+        state.debts[idx].history = hist
+        if affectPocket, let pid = resolvedPid {
             let txType: KuraTxType = (debt.direction == "receivable") ? .income : .expense
             let prefix = (debt.direction == "receivable") ? (isThai ? "รับคืน: " : "Received: ") : (isThai ? "คืนหนี้: " : "Repay: ")
             logTransaction(title: prefix + debt.name, amount: applied, type: txType, pocketId: pid, note: "Debt")
@@ -1520,7 +1590,17 @@ final class KuraStore: ObservableObject {
         guard addedAmount > 0, let idx = state.debts.firstIndex(where: { $0.id == id }) else { return }
         let debt = state.debts[idx]
         state.debts[idx].amount += addedAmount
-        if affectPocket, let pid = pocketId ?? debt.pocketId ?? state.pockets.first?.id {
+        let resolvedPid = pocketId ?? debt.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id
+        var hist = state.debts[idx].history ?? []
+        hist.insert(KuraDebtPayment(
+            date: KuraDateHelper.todayISO(),
+            amount: addedAmount,
+            kind: "add",
+            pocketId: affectPocket ? resolvedPid : nil,
+            note: nil
+        ), at: 0)
+        state.debts[idx].history = hist
+        if affectPocket, let pid = resolvedPid {
             let txType: KuraTxType = (debt.direction == "receivable") ? .expense : .income
             let prefix = (debt.direction == "receivable") ? (isThai ? "ให้ยืมเพิ่ม: " : "Lent more: ") : (isThai ? "กู้เพิ่ม: " : "Borrowed more: ")
             logTransaction(title: prefix + debt.name, amount: addedAmount, type: txType, pocketId: pid, note: "Debt")
@@ -1624,9 +1704,10 @@ final class KuraStore: ObservableObject {
                 let stateData = try JSONSerialization.data(withJSONObject: remoteState)
                 let decoded = try JSONDecoder().decode(KuraLocalState.self, from: stateData)
                 var mergedState = decoded
-                if !decoded.customTags.isEmpty {
-                    self.customTags = decoded.customTags
-                    if let data = try? JSONEncoder().encode(decoded.customTags) {
+                if !decoded.customTags.isEmpty && !self.hasPendingIntentionalDeletion {
+                    let filteredRemote = decoded.customTags.filter { !self.hiddenTags.contains($0.hashtag.lowercased()) }
+                    self.customTags = filteredRemote
+                    if let data = try? JSONEncoder().encode(filteredRemote) {
                         UserDefaults.standard.set(data, forKey: "kura_custom_tags")
                     }
                 } else if !self.customTags.isEmpty {

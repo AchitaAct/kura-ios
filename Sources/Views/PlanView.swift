@@ -1073,6 +1073,62 @@ struct DebtQuickActionSheet: View {
                         }
                     }
 
+                    // Debt Payment History Section (uses debt.history + automatic fallback to matching Debt transactions)
+                    let recordedHistory: [KuraDebtPayment] = {
+                        if let h = debt.history, !h.isEmpty { return h }
+                        let nameLow = debt.name.lowercased()
+                        return store.sortedTxs.compactMap { tx -> KuraDebtPayment? in
+                            let isDebtNote = (tx.note ?? "").lowercased().contains("debt")
+                            guard isDebtNote && tx.title.lowercased().contains(nameLow) else { return nil }
+                            let isAdd = tx.title.contains("+") || tx.title.contains("เพิ่ม") || tx.title.contains("ยืมเพิ่ม")
+                            return KuraDebtPayment(
+                                id: tx.id,
+                                date: tx.date,
+                                amount: tx.amount,
+                                kind: isAdd ? "add" : "pay",
+                                pocketId: tx.pocketId,
+                                note: tx.title
+                            )
+                        }
+                    }()
+
+                    Section(store.isThai ? "ประวัติการจ่าย / รับคืน (\(recordedHistory.count))" : "Payment History (\(recordedHistory.count))") {
+                        if recordedHistory.isEmpty {
+                            Text(store.isThai ? "ยังไม่มีประวัติการทำรายการของยอดนี้" : "No payment history recorded yet")
+                                .font(store.appFont(size: 13, weight: .regular))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(recordedHistory) { entry in
+                                let isAdd = entry.kind == "add"
+                                HStack(spacing: 10) {
+                                    Image(systemName: isAdd ? "plus.circle.fill" : "checkmark.circle.fill")
+                                        .foregroundStyle(isAdd ? Color.red : Color.green)
+                                        .font(.system(size: 16))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(isAdd
+                                             ? (isOwed ? (store.isThai ? "ให้ยืมเพิ่ม" : "Lent more") : (store.isThai ? "เพิ่มยอดหนี้" : "Added debt"))
+                                             : (isOwed ? (store.isThai ? "รับเงินคืน" : "Received payment") : (store.isThai ? "จ่ายคืนหนี้" : "Paid debt")))
+                                            .font(store.appFont(size: 14, weight: .semibold))
+                                        HStack(spacing: 6) {
+                                            Text(KuraDateHelper.displayDateHeader(entry.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
+                                            if let pid = entry.pocketId, !pid.isEmpty {
+                                                Text("• " + store.pocketName(for: pid))
+                                            }
+                                        }
+                                        .font(store.appFont(size: 11, weight: .regular))
+                                        .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text((isAdd ? "+" : "-") + KuraDateHelper.formatMoney(entry.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                        .font(store.appFont(size: 14, weight: .bold))
+                                        .monospacedDigit()
+                                        .foregroundStyle(isAdd ? Color.red : Color.green)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                    }
+
                     Section {
                         Button {
                             onOpenEdit()
@@ -1158,10 +1214,12 @@ struct BillEditorSheet: View {
                     Picker(store.isThai ? "หักจากกระเป๋า" : "Pocket", selection: $pocketId) {
                         ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                     }
-                    TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+                    TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
+                        .lineLimit(2...)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มบิลใหม่" : "New Bill") : (store.isThai ? "แก้ไขบิล" : "Edit Bill"))
             .scrollContentBackground(.hidden)
@@ -1243,7 +1301,8 @@ struct ShoppingEditorSheet: View {
                 Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
                     ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                 }
-                TextField(store.isThai ? "รายละเอียด / สเปก" : "Spec / Note", text: $note)
+                TextField(store.isThai ? "รายละเอียด / สเปก" : "Spec / Note", text: $note, axis: .vertical)
+                    .lineLimit(2...)
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
@@ -1311,7 +1370,8 @@ struct DebtEditorSheet: View {
                 Picker(store.isThai ? "กระเป๋าที่เกี่ยวข้อง" : "Pocket", selection: $pocketId) {
                     ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                 }
-                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
+                    .lineLimit(2...)
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
@@ -1415,7 +1475,8 @@ struct PurchaseHistoryEditorSheet: View {
                     Text(store.isThai ? "กำลังส่ง" : "Shipping").tag(store.isThai ? "กำลังส่ง" : "Shipping")
                     Text(store.isThai ? "พรีออเดอร์" : "Pre-order").tag(store.isThai ? "พรีออเดอร์" : "Pre-order")
                 }
-                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note)
+                TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
+                    .lineLimit(2...)
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)

@@ -619,6 +619,48 @@ struct KuraSplitRule: Identifiable, Codable, Hashable {
     }
 }
 
+struct KuraDebtPayment: Identifiable, Codable, Hashable {
+    var id: String
+    var date: String
+    var amount: Double
+    var kind: String? // "pay" | "add"
+    var pocketId: String?
+    var note: String?
+
+    init(id: String = "dp_" + UUID().uuidString.prefix(8), date: String, amount: Double, kind: String? = "pay", pocketId: String? = nil, note: String? = nil) {
+        self.id = id
+        self.date = date
+        self.amount = amount
+        self.kind = kind
+        self.pocketId = pocketId
+        self.note = note
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, amount, kind, type, pocketId, note
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = decodeFlexibleString(c, keys: [.id], defaultValue: "dp_" + UUID().uuidString.prefix(8))
+        self.date = decodeFlexibleString(c, keys: [.date], defaultValue: KuraDateHelper.todayISO())
+        self.amount = decodeFlexibleDouble(c, keys: [.amount], defaultValue: 0)
+        self.kind = (try? c.decode(String.self, forKey: .kind)) ?? (try? c.decode(String.self, forKey: .type)) ?? "pay"
+        self.pocketId = try? c.decode(String.self, forKey: .pocketId)
+        self.note = try? c.decode(String.self, forKey: .note)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(date, forKey: .date)
+        try c.encode(amount, forKey: .amount)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(pocketId, forKey: .pocketId)
+        try c.encodeIfPresent(note, forKey: .note)
+    }
+}
+
 struct KuraDebt: Identifiable, Codable, Hashable {
     var id: String
     var name: String
@@ -629,6 +671,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
     var pocketId: String?
     var dueDate: String?
     var note: String?
+    var history: [KuraDebtPayment]?
 
     var remaining: Double {
         max(0, amount - paid)
@@ -643,7 +686,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         return low.contains("install") || low.contains("ผ่อน") || (note ?? "").lowercased().contains("ผ่อน")
     }
 
-    init(id: String, name: String, amount: Double, paid: Double = 0, direction: String? = "owe", rawType: String? = nil, pocketId: String? = nil, dueDate: String? = nil, note: String? = nil) {
+    init(id: String, name: String, amount: Double, paid: Double = 0, direction: String? = "owe", rawType: String? = nil, pocketId: String? = nil, dueDate: String? = nil, note: String? = nil, history: [KuraDebtPayment]? = nil) {
         self.id = id
         self.name = name
         self.amount = amount
@@ -653,10 +696,11 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         self.pocketId = pocketId
         self.dueDate = dueDate
         self.note = note
+        self.history = history
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, person, amount, total, remaining, paid, direction, type, pocketId, dueDate, note
+        case id, name, title, person, amount, total, remaining, paid, direction, type, pocketId, dueDate, note, history, payments
     }
 
     init(from decoder: Decoder) throws {
@@ -684,6 +728,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         self.pocketId = try? c.decode(String.self, forKey: .pocketId)
         self.dueDate = try? c.decode(String.self, forKey: .dueDate)
         self.note = try? c.decode(String.self, forKey: .note)
+        self.history = (try? c.decode([KuraDebtPayment].self, forKey: .history)) ?? (try? c.decode([KuraDebtPayment].self, forKey: .payments))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -700,6 +745,7 @@ struct KuraDebt: Identifiable, Codable, Hashable {
         try c.encodeIfPresent(pocketId, forKey: .pocketId)
         try c.encodeIfPresent(dueDate, forKey: .dueDate)
         try c.encodeIfPresent(note, forKey: .note)
+        try c.encodeIfPresent(history, forKey: .history)
     }
 }
 

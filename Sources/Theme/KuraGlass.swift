@@ -1026,6 +1026,44 @@ struct TagManagerSheet: View {
                             .kuraCardGlass(cornerRadius: 18)
                         }
                     }
+
+                    // Derived tags discovered from past transaction notes (allows 1-tap hiding/deleting stuck tags!)
+                    let derivedTags = store.derivedTransactionHashtags
+                    if !derivedTags.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(store.isThai ? "แท็กจากรายการเก่า (\(derivedTags.count))" : "Tags from Past Transactions (\(derivedTags.count))")
+                                .font(store.appFont(size: 15, weight: .bold))
+                            VStack(spacing: 0) {
+                                ForEach(Array(derivedTags.enumerated()), id: \.element) { idx, tag in
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "number")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundStyle(.secondary)
+                                        Text(tag)
+                                            .font(store.appFont(size: 14, weight: .medium))
+                                        Spacer()
+                                        Button(role: .destructive) {
+                                            store.hideDerivedTag(tag)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundStyle(Color.red.opacity(0.85))
+                                                .frame(width: 34, height: 34)
+                                                .background(Color.red.opacity(0.10), in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+
+                                    if idx < derivedTags.count - 1 {
+                                        Divider().padding(.leading, 34)
+                                    }
+                                }
+                            }
+                            .kuraCardGlass(cornerRadius: 18)
+                        }
+                    }
                 }
                 .padding(16)
             }

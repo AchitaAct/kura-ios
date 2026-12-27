@@ -1315,19 +1315,39 @@ final class KuraStore: ObservableObject {
         state.bills[idx].dueDay = min(31, max(1, dueDay))
         state.bills[idx].dueText = (dueText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : dueText
         state.bills[idx].cycle = cycle
-        state.bills[idx].pocketId = pocketId
+        state.bills[idx].pocketId = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId
         state.bills[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
         refreshBillNotificationsIfEnabled()
         persistAndMaybePush()
     }
 
-    func markBillPaid(id: String, pocketId: String? = nil) {
+    func markBillPaid(id: String, pocketId: String? = nil, deductFromPocket: Bool = true) {
         guard let idx = state.bills.firstIndex(where: { $0.id == id }) else { return }
         let bill = state.bills[idx]
         state.bills[idx].lastPaidMonth = KuraDateHelper.currentMonthKey()
         refreshBillNotificationsIfEnabled()
-        if let pid = pocketId ?? bill.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id {
+        let resolvedPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? pocketId : nil
+        if deductFromPocket, let pid = resolvedPid, bill.amount > 0 {
             logTransaction(title: bill.name, amount: bill.amount, type: .expense, pocketId: pid, note: "Bill")
+        } else {
+            persistAndMaybePush()
+        }
+    }
+
+    func unmarkBillPaid(id: String, revertPocket: Bool = true) {
+        guard let idx = state.bills.firstIndex(where: { $0.id == id }) else { return }
+        let bill = state.bills[idx]
+        let curMonth = KuraDateHelper.currentMonthKey()
+        state.bills[idx].lastPaidMonth = nil
+        refreshBillNotificationsIfEnabled()
+        if revertPocket,
+           let matchedTx = sortedTxs.first(where: {
+               $0.date.hasPrefix(curMonth) &&
+               $0.title == bill.name &&
+               abs($0.amount - bill.amount) < 0.01 &&
+               ($0.note ?? "").lowercased().contains("bill")
+           }) {
+            deleteTransaction(id: matchedTx.id)
         } else {
             persistAndMaybePush()
         }
@@ -1392,7 +1412,7 @@ final class KuraStore: ObservableObject {
         guard !clean.isEmpty else { return }
         state.shopping[idx].name = clean
         state.shopping[idx].amount = max(0, amount)
-        state.shopping[idx].pocketId = pocketId
+        state.shopping[idx].pocketId = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId
         state.shopping[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
         state.shopping[idx].category = (category?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : category
         state.shopping[idx].phase = (phase?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : phase
@@ -1420,11 +1440,10 @@ final class KuraStore: ObservableObject {
             )
             state.purchaseHistory.insert(hist, at: 0)
         }
-        if deductFromPocket && item.amount > 0 {
-            if let pid = pocketId ?? item.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id {
-                logTransaction(title: item.name, amount: item.amount, type: .expense, pocketId: pid, note: "Shopping")
-                return
-            }
+        let resolvedPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? pocketId : nil
+        if deductFromPocket && item.amount > 0, let pid = resolvedPid {
+            logTransaction(title: item.name, amount: item.amount, type: .expense, pocketId: pid, note: "Shopping")
+            return
         }
         persistAndMaybePush()
     }
@@ -1556,7 +1575,7 @@ final class KuraStore: ObservableObject {
         } else {
             state.debts[idx].rawType = direction == "receivable" ? "receivable" : "owe"
         }
-        state.debts[idx].pocketId = pocketId
+        state.debts[idx].pocketId = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId
         state.debts[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
         persistAndMaybePush()
     }
@@ -1567,17 +1586,18 @@ final class KuraStore: ObservableObject {
         let applied = min(debt.remaining, paymentAmount)
         guard applied > 0 else { return }
         state.debts[idx].paid += applied
-        let resolvedPid = pocketId ?? debt.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id
+        let resolvedPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? pocketId : nil
+        let shouldAffect = affectPocket && resolvedPid != nil
         var hist = state.debts[idx].history ?? []
         hist.insert(KuraDebtPayment(
             date: KuraDateHelper.todayISO(),
             amount: applied,
             kind: "pay",
-            pocketId: affectPocket ? resolvedPid : nil,
+            pocketId: shouldAffect ? resolvedPid : nil,
             note: nil
         ), at: 0)
         state.debts[idx].history = hist
-        if affectPocket, let pid = resolvedPid {
+        if shouldAffect, let pid = resolvedPid {
             let txType: KuraTxType = (debt.direction == "receivable") ? .income : .expense
             let prefix = (debt.direction == "receivable") ? (isThai ? "รับคืน: " : "Received: ") : (isThai ? "คืนหนี้: " : "Repay: ")
             logTransaction(title: prefix + debt.name, amount: applied, type: txType, pocketId: pid, note: "Debt")
@@ -1590,17 +1610,18 @@ final class KuraStore: ObservableObject {
         guard addedAmount > 0, let idx = state.debts.firstIndex(where: { $0.id == id }) else { return }
         let debt = state.debts[idx]
         state.debts[idx].amount += addedAmount
-        let resolvedPid = pocketId ?? debt.pocketId ?? visiblePockets.first?.id ?? state.pockets.first?.id
+        let resolvedPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? pocketId : nil
+        let shouldAffect = affectPocket && resolvedPid != nil
         var hist = state.debts[idx].history ?? []
         hist.insert(KuraDebtPayment(
             date: KuraDateHelper.todayISO(),
             amount: addedAmount,
             kind: "add",
-            pocketId: affectPocket ? resolvedPid : nil,
+            pocketId: shouldAffect ? resolvedPid : nil,
             note: nil
         ), at: 0)
         state.debts[idx].history = hist
-        if affectPocket, let pid = resolvedPid {
+        if shouldAffect, let pid = resolvedPid {
             let txType: KuraTxType = (debt.direction == "receivable") ? .expense : .income
             let prefix = (debt.direction == "receivable") ? (isThai ? "ให้ยืมเพิ่ม: " : "Lent more: ") : (isThai ? "กู้เพิ่ม: " : "Borrowed more: ")
             logTransaction(title: prefix + debt.name, amount: addedAmount, type: txType, pocketId: pid, note: "Debt")
@@ -1609,10 +1630,50 @@ final class KuraStore: ObservableObject {
         }
     }
 
-    func reopenDebt(id: String) {
+    func deleteDebtPaymentEntry(debtId: String, entry: KuraDebtPayment, revertPocket: Bool = true) {
+        guard let idx = state.debts.firstIndex(where: { $0.id == debtId }) else { return }
+        let debt = state.debts[idx]
+        let isAdd = (entry.kind == "add")
+        var didRemoveFromHistory = false
+        if var hist = state.debts[idx].history, let hIdx = hist.firstIndex(where: { $0.id == entry.id }) {
+            hist.remove(at: hIdx)
+            state.debts[idx].history = hist
+            didRemoveFromHistory = true
+        }
+        if isAdd {
+            state.debts[idx].amount = max(0, state.debts[idx].amount - entry.amount)
+            if state.debts[idx].paid > state.debts[idx].amount {
+                state.debts[idx].paid = state.debts[idx].amount
+            }
+        } else {
+            state.debts[idx].paid = max(0, state.debts[idx].paid - entry.amount)
+        }
+        if revertPocket {
+            if !didRemoveFromHistory, state.txs.contains(where: { $0.id == entry.id }) {
+                deleteTransaction(id: entry.id)
+                return
+            }
+            if let pid = entry.pocketId, !pid.isEmpty,
+               let matched = sortedTxs.first(where: {
+                   $0.date == entry.date &&
+                   $0.pocketId == pid &&
+                   abs($0.amount - entry.amount) < 0.01 &&
+                   $0.title.lowercased().contains(debt.name.lowercased())
+               }) {
+                deleteTransaction(id: matched.id)
+                return
+            }
+        }
+        persistAndMaybePush()
+    }
+
+    func reopenDebt(id: String, reopenAmount: Double? = nil) {
         guard let idx = state.debts.firstIndex(where: { $0.id == id }) else { return }
-        if state.debts[idx].paid >= state.debts[idx].amount {
-            state.debts[idx].paid = 0
+        state.debts[idx].paid = 0
+        if let amt = reopenAmount, amt > 0 {
+            state.debts[idx].amount = amt
+        } else if state.debts[idx].amount <= 0, let lastAmt = state.debts[idx].history?.first?.amount, lastAmt > 0 {
+            state.debts[idx].amount = lastAmt
         }
         persistAndMaybePush()
     }

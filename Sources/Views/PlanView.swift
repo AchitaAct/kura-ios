@@ -91,18 +91,8 @@ struct PlanView: View {
         .sheet(item: $editingBill) { bill in
             BillEditorSheet(editing: bill).environmentObject(store)
         }
-        .confirmationDialog(
-            store.isThai ? "ยืนยันการจ่ายบิล" : "Confirm Bill Payment",
-            isPresented: Binding(get: { payingBill != nil }, set: { if !$0 { payingBill = nil } }),
-            titleVisibility: .visible
-        ) {
-            if let bill = payingBill {
-                Button(store.isThai ? "จ่าย \(bill.name) (\(KuraDateHelper.formatMoney(bill.amount, hideDecimals: store.state.hideDecimals, masked: false)))" : "Pay \(bill.name)") {
-                    store.markBillPaid(id: bill.id)
-                    payingBill = nil
-                }
-            }
-            Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { payingBill = nil }
+        .sheet(item: $payingBill) { bill in
+            PayBillConfirmSheet(bill: bill).environmentObject(store)
         }
         .alert(
             resetScopeAlertTitle(pendingResetScope ?? "monthly"),
@@ -903,7 +893,127 @@ struct PlanView: View {
     }
 }
 
-// MARK: - Kura v4 Shopping "Bought" 2-Checkbox Confirmation Sheet
+// MARK: - Shared Pre-Pay Pocket Check Preview Row
+
+struct KuraPrePayPocketPreview: View {
+    @EnvironmentObject private var store: KuraStore
+    let pocketId: String
+    let delta: Double // negative = deduct, positive = add
+
+    var body: some View {
+        if pocketId.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "shield.checkmark.fill")
+                    .foregroundStyle(.secondary)
+                Text(store.isThai
+                     ? "ยังไม่เลือกกระเป๋า — จะบันทึกสถานะอย่างเดียวโดยไม่ตัดเงินจากบัญชีใด"
+                     : "No pocket selected — will record status only without touching any pocket balance.")
+                    .font(store.appFont(size: 12, weight: .regular))
+                    .foregroundStyle(.secondary)
+            }
+        } else if let pocket = store.state.pockets.first(where: { $0.id == pocketId }) {
+            let after = pocket.balance + delta
+            let isGoal = (pocket.role ?? "").lowercased() == "goal"
+            let willBeNegative = delta < 0 && after < 0
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(store.isThai ? "ยอดคงเหลือหลังทำรายการ" : "Balance after action")
+                        .font(store.appFont(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(KuraDateHelper.formatMoney(pocket.balance, hideDecimals: store.state.hideDecimals, masked: false)) → \(KuraDateHelper.formatMoney(after, hideDecimals: store.state.hideDecimals, masked: false))")
+                        .font(store.appFont(size: 12.5, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(willBeNegative ? Color.red : (delta >= 0 ? Color.green : Color.primary))
+                }
+                if isGoal {
+                    Label(
+                        store.isThai ? "กระเป๋านี้เป็นเป้าหมายออมเงิน กรุณาเช็คก่อนยืนยัน" : "This is a savings goal pocket — double-check before confirming.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(store.appFont(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.orange)
+                }
+                if willBeNegative {
+                    Label(
+                        store.isThai ? "ยอดเงินในกระเป๋าจะติดลบหลังตัดรายการนี้" : "This pocket balance will go negative.",
+                        systemImage: "exclamationmark.octagon.fill"
+                    )
+                    .font(store.appFont(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.red)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Bill Pre-Pay Confirmation Sheet
+
+struct PayBillConfirmSheet: View {
+    @EnvironmentObject private var store: KuraStore
+    @Environment(\.dismiss) private var dismiss
+
+    let bill: KuraBill
+    @State private var pocketId: String = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(bill.name).font(store.appFont(size: 17, weight: .bold))
+                            Text(store.isThai ? "ตรวจสอบกระเป๋าก่อนกดยืนยันจ่ายบิล" : "Verify pocket before paying bill")
+                                .font(store.appFont(size: 12, weight: .regular))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(KuraDateHelper.formatMoney(bill.amount, hideDecimals: store.state.hideDecimals, masked: false))
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(.red)
+                    }
+                }
+
+                Section(store.isThai ? "เลือกกระเป๋าที่จะตัดเงิน" : "Pocket to Deduct") {
+                    Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
+                        Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
+                        ForEach(store.state.pockets) { p in
+                            Text(p.name).tag(p.id)
+                        }
+                    }
+                    KuraPrePayPocketPreview(pocketId: pocketId, delta: -bill.amount)
+                }
+            }
+            .navigationTitle(store.isThai ? "ยืนยันการจ่ายบิล" : "Confirm Bill Payment")
+            .scrollContentBackground(.hidden)
+            .background(KuraAmbientBackdrop())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(pocketId.isEmpty
+                           ? (store.isThai ? "จ่าย (ไม่ตัดบัญชี)" : "Mark Paid")
+                           : (store.isThai ? "ยืนยันตัดเงิน" : "Confirm & Pay")) {
+                        store.markBillPaid(
+                            id: bill.id,
+                            pocketId: pocketId.isEmpty ? nil : pocketId,
+                            deductFromPocket: !pocketId.isEmpty
+                        )
+                        dismiss()
+                    }
+                    .fontWeight(.bold)
+                }
+            }
+            .onAppear {
+                pocketId = bill.pocketId ?? ""
+            }
+        }
+    }
+}
+
+// MARK: - Kura v4 Shopping "Bought" Confirmation Sheet
 
 struct ShoppingBoughtConfirmSheet: View {
     @EnvironmentObject private var store: KuraStore
@@ -911,7 +1021,6 @@ struct ShoppingBoughtConfirmSheet: View {
 
     let item: KuraShoppingItem
     @State private var addToHistory: Bool = true
-    @State private var deductFromPocket: Bool = true
     @State private var pocketId: String = ""
 
     var body: some View {
@@ -929,14 +1038,13 @@ struct ShoppingBoughtConfirmSheet: View {
 
                 Section(store.isThai ? "ตัวเลือกเมื่อซื้อแล้ว" : "Purchase Options") {
                     Toggle(store.isThai ? "บันทึกลงประวัติการซื้อ" : "Add to Purchase History", isOn: $addToHistory)
-                    Toggle(store.isThai ? "หักเงินจากกระเป๋าเงิน" : "Deduct from Pocket", isOn: $deductFromPocket)
-                    if deductFromPocket {
-                        Picker(store.isThai ? "เลือกกระเป๋าเงิน" : "Pocket", selection: $pocketId) {
-                            ForEach(store.state.pockets) { p in
-                                Text(p.name).tag(p.id)
-                            }
+                    Picker(store.isThai ? "หักจากกระเป๋าเงิน" : "Deduct from Pocket", selection: $pocketId) {
+                        Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
+                        ForEach(store.state.pockets) { p in
+                            Text(p.name).tag(p.id)
                         }
                     }
+                    KuraPrePayPocketPreview(pocketId: pocketId, delta: -item.amount)
                 }
             }
             .navigationTitle(store.isThai ? "ยืนยันว่าซื้อแล้ว" : "Mark as Bought")
@@ -952,7 +1060,7 @@ struct ShoppingBoughtConfirmSheet: View {
                         store.completeShoppingItem(
                             id: item.id,
                             addToHistory: addToHistory,
-                            deductFromPocket: deductFromPocket,
+                            deductFromPocket: !pocketId.isEmpty,
                             pocketId: pocketId.isEmpty ? nil : pocketId
                         )
                         dismiss()
@@ -961,13 +1069,13 @@ struct ShoppingBoughtConfirmSheet: View {
                 }
             }
             .onAppear {
-                pocketId = item.pocketId ?? store.state.pockets.first?.id ?? ""
+                pocketId = item.pocketId ?? ""
             }
         }
     }
 }
 
-// MARK: - Kura v4 Debt Quick Action Sheet (Green Pay / Red Add / Pocket Checkbox / Reopen)
+// MARK: - Kura v4 Debt Quick Action Sheet (Pre-Pay Check / Reopen / 3-Source History + Undo / Delete)
 
 struct DebtQuickActionSheet: View {
     @EnvironmentObject private var store: KuraStore
@@ -977,17 +1085,49 @@ struct DebtQuickActionSheet: View {
     var onOpenEdit: () -> Void
 
     @State private var amountText: String = ""
-    @State private var affectPocket: Bool = true
+    @State private var reopenAmountText: String = ""
     @State private var pocketId: String = ""
+    @State private var pendingAction: String? = nil // "pay" | "add"
+    @State private var pendingDeleteHistory: KuraDebtPayment? = nil
+    @State private var showDeleteDebtConfirm: Bool = false
 
     private var debt: KuraDebt? {
         store.state.debts.first(where: { $0.id == debtId })
+    }
+
+    private func matchedLegacyTransactions(for debt: KuraDebt) -> [KuraDebtPayment] {
+        let nameLow = debt.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !nameLow.isEmpty else { return [] }
+        let debtKeywords = ["คืนหนี้", "จ่ายหนี้", "รับคืน", "ให้ยืม", "กู้เพิ่ม", "ผ่อน", "หนี้", "debt", "repay", "received", "lent", "borrow"]
+        let existingKeys = Set((debt.history ?? []).map { "\($0.date)|\(Int($0.amount.rounded()))|\($0.pocketId ?? "")" })
+        return store.sortedTxs.compactMap { tx -> KuraDebtPayment? in
+            let titleLow = tx.title.lowercased()
+            let noteLow = (tx.note ?? "").lowercased()
+            guard titleLow.contains(nameLow) || noteLow.contains(nameLow) else { return nil }
+            let looksLikeDebt = debtKeywords.contains { titleLow.contains($0) || noteLow.contains($0) }
+            guard looksLikeDebt else { return nil }
+            let key = "\(tx.date)|\(Int(tx.amount.rounded()))|\(tx.pocketId)"
+            if existingKeys.contains(key) { return nil }
+            let isAdd = titleLow.contains("+") || titleLow.contains("เพิ่ม") || titleLow.contains("ยืมเพิ่ม") || titleLow.contains("กู้")
+            return KuraDebtPayment(
+                id: tx.id,
+                date: tx.date,
+                amount: tx.amount,
+                kind: isAdd ? "add" : "pay",
+                pocketId: tx.pocketId,
+                note: tx.title
+            )
+        }
     }
 
     var body: some View {
         NavigationStack {
             if let debt {
                 let isOwed = debt.direction == "receivable"
+                let enteredAmt = Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0
+                let effectivePayAmt = enteredAmt > 0 ? min(debt.remaining, enteredAmt) : debt.remaining
+                let payDelta: Double = isOwed ? effectivePayAmt : -effectivePayAmt
+
                 Form {
                     Section {
                         HStack {
@@ -1008,14 +1148,22 @@ struct DebtQuickActionSheet: View {
                     }
 
                     if debt.isSettled {
-                        Section {
+                        Section(store.isThai ? "ปิดยอดแล้ว — ต้องการเปิดใหม่ไหม?" : "Settled — Reopen Debt?") {
+                            if debt.amount <= 0 {
+                                TextField(store.isThai ? "ระบุยอดที่ต้องการเปิดใหม่ (บาท)" : "Enter amount to reopen", text: $reopenAmountText)
+                                    .keyboardType(.decimalPad)
+                                    .font(store.appFont(size: 16, weight: .semibold))
+                            }
                             Button {
-                                store.reopenDebt(id: debt.id)
+                                let reopenVal = Double(reopenAmountText.replacingOccurrences(of: ",", with: ""))
+                                store.reopenDebt(id: debt.id, reopenAmount: (debt.amount <= 0) ? reopenVal : nil)
                                 dismiss()
                             } label: {
                                 Label(store.isThai ? "เปิดยอดหนี้นี้อีกครั้ง" : "Reopen Debt", systemImage: "arrow.uturn.backward.circle.fill")
+                                    .font(store.appFont(size: 14, weight: .bold))
                                     .foregroundStyle(.orange)
                             }
+                            .disabled(debt.amount <= 0 && (Double(reopenAmountText.replacingOccurrences(of: ",", with: "")) ?? 0) <= 0)
                         }
                     } else {
                         Section(store.isThai ? "ทำรายการด่วน" : "Quick Action") {
@@ -1023,24 +1171,24 @@ struct DebtQuickActionSheet: View {
                                 .keyboardType(.decimalPad)
                                 .font(store.appFont(size: 19, weight: .bold))
 
-                            Toggle(store.isThai ? "บันทึกผลกระทบกับกระเป๋าเงินด้วย" : "Also update pocket balance", isOn: $affectPocket)
-                            if affectPocket {
-                                Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
-                                    ForEach(store.state.pockets) { p in
-                                        Text(p.name).tag(p.id)
-                                    }
+                            Picker(store.isThai ? "กระเป๋าเงินที่จะตัด / รับ" : "Pocket", selection: $pocketId) {
+                                Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not affect pocket)").tag("")
+                                ForEach(store.state.pockets) { p in
+                                    Text(p.name).tag(p.id)
                                 }
                             }
 
+                            KuraPrePayPocketPreview(pocketId: pocketId, delta: payDelta)
+
+                            let pocketSuffix = pocketId.isEmpty
+                                ? (store.isThai ? " (ไม่ตัดบัญชี)" : " (No pocket)")
+                                : " • \(store.pocketName(for: pocketId))"
+
                             Button {
-                                let amt = Double(amountText.replacingOccurrences(of: ",", with: "")) ?? debt.remaining
-                                if amt > 0 {
-                                    store.recordDebtPayment(id: debt.id, paymentAmount: amt, pocketId: pocketId.isEmpty ? nil : pocketId, affectPocket: affectPocket)
-                                    dismiss()
-                                }
+                                pendingAction = "pay"
                             } label: {
                                 Label(
-                                    isOwed ? (store.isThai ? "รับเงินคืน" : "Receive Payment") : (store.isThai ? "จ่ายคืนหนี้" : "Pay Debt"),
+                                    (isOwed ? (store.isThai ? "รับเงินคืน" : "Receive") : (store.isThai ? "จ่ายคืนหนี้" : "Pay Debt")) + pocketSuffix,
                                     systemImage: "checkmark.circle.fill"
                                 )
                                 .font(store.appFont(size: 14, weight: .bold))
@@ -1050,16 +1198,13 @@ struct DebtQuickActionSheet: View {
                                 .background(Color.green, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .disabled(effectivePayAmt <= 0)
 
                             Button {
-                                let amt = Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0
-                                if amt > 0 {
-                                    store.addDebtAmount(id: debt.id, addedAmount: amt, affectPocket: affectPocket, pocketId: pocketId.isEmpty ? nil : pocketId)
-                                    dismiss()
-                                }
+                                pendingAction = "add"
                             } label: {
                                 Label(
-                                    isOwed ? (store.isThai ? "+ ให้ยืมเพิ่ม" : "+ Lend More") : (store.isThai ? "+ เพิ่มยอดหนี้" : "+ Add Debt"),
+                                    (isOwed ? (store.isThai ? "+ ให้ยืมเพิ่ม" : "+ Lend More") : (store.isThai ? "+ เพิ่มยอดหนี้" : "+ Add Debt")) + pocketSuffix,
                                     systemImage: "plus.circle.fill"
                                 )
                                 .font(store.appFont(size: 14, weight: .bold))
@@ -1069,31 +1214,16 @@ struct DebtQuickActionSheet: View {
                                 .background(Color.red, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .disabled((Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0) <= 0)
+                            .disabled(enteredAmt <= 0)
                         }
                     }
 
-                    // Debt Payment History Section (uses debt.history + automatic fallback to matching Debt transactions)
-                    let recordedHistory: [KuraDebtPayment] = {
-                        if let h = debt.history, !h.isEmpty { return h }
-                        let nameLow = debt.name.lowercased()
-                        return store.sortedTxs.compactMap { tx -> KuraDebtPayment? in
-                            let isDebtNote = (tx.note ?? "").lowercased().contains("debt")
-                            guard isDebtNote && tx.title.lowercased().contains(nameLow) else { return nil }
-                            let isAdd = tx.title.contains("+") || tx.title.contains("เพิ่ม") || tx.title.contains("ยืมเพิ่ม")
-                            return KuraDebtPayment(
-                                id: tx.id,
-                                date: tx.date,
-                                amount: tx.amount,
-                                kind: isAdd ? "add" : "pay",
-                                pocketId: tx.pocketId,
-                                note: tx.title
-                            )
-                        }
-                    }()
+                    // Debt Payment History Section (3 sources: debt.history + matched legacy txs + legacy Sheet note)
+                    let recordedHistory: [KuraDebtPayment] = (debt.history ?? []) + matchedLegacyTransactions(for: debt)
+                    let legacyNote = (debt.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
                     Section(store.isThai ? "ประวัติการจ่าย / รับคืน (\(recordedHistory.count))" : "Payment History (\(recordedHistory.count))") {
-                        if recordedHistory.isEmpty {
+                        if recordedHistory.isEmpty && legacyNote.isEmpty {
                             Text(store.isThai ? "ยังไม่มีประวัติการทำรายการของยอดนี้" : "No payment history recorded yet")
                                 .font(store.appFont(size: 13, weight: .regular))
                                 .foregroundStyle(.secondary)
@@ -1105,14 +1235,18 @@ struct DebtQuickActionSheet: View {
                                         .foregroundStyle(isAdd ? Color.red : Color.green)
                                         .font(.system(size: 16))
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(isAdd
-                                             ? (isOwed ? (store.isThai ? "ให้ยืมเพิ่ม" : "Lent more") : (store.isThai ? "เพิ่มยอดหนี้" : "Added debt"))
-                                             : (isOwed ? (store.isThai ? "รับเงินคืน" : "Received payment") : (store.isThai ? "จ่ายคืนหนี้" : "Paid debt")))
-                                            .font(store.appFont(size: 14, weight: .semibold))
+                                        Text(entry.note?.isEmpty == false
+                                             ? (entry.note ?? "")
+                                             : (isAdd
+                                                ? (isOwed ? (store.isThai ? "ให้ยืมเพิ่ม" : "Lent more") : (store.isThai ? "เพิ่มยอดหนี้" : "Added debt"))
+                                                : (isOwed ? (store.isThai ? "รับเงินคืน" : "Received payment") : (store.isThai ? "จ่ายคืนหนี้" : "Paid debt"))))
+                                            .font(store.appFont(size: 13.5, weight: .semibold))
                                         HStack(spacing: 6) {
                                             Text(KuraDateHelper.displayDateHeader(entry.date, isThai: store.isThai, useBuddhistEra: store.useBuddhistEra))
                                             if let pid = entry.pocketId, !pid.isEmpty {
                                                 Text("• " + store.pocketName(for: pid))
+                                            } else {
+                                                Text(store.isThai ? "• ไม่ตัดบัญชี" : "• No pocket")
                                             }
                                         }
                                         .font(store.appFont(size: 11, weight: .regular))
@@ -1120,9 +1254,29 @@ struct DebtQuickActionSheet: View {
                                     }
                                     Spacer()
                                     Text((isAdd ? "+" : "-") + KuraDateHelper.formatMoney(entry.amount, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                                        .font(store.appFont(size: 14, weight: .bold))
+                                        .font(store.appFont(size: 13.5, weight: .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(isAdd ? Color.red : Color.green)
+                                    Button {
+                                        pendingDeleteHistory = entry
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(.red.opacity(0.8))
+                                            .padding(6)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                            if !legacyNote.isEmpty {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(store.isThai ? "บันทึกเดิม / หมายเหตุ" : "Legacy Note / Log")
+                                        .font(store.appFont(size: 11, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                    Text(legacyNote)
+                                        .font(store.appFont(size: 13, weight: .regular))
+                                        .foregroundStyle(.primary)
                                 }
                                 .padding(.vertical, 2)
                             }
@@ -1135,21 +1289,93 @@ struct DebtQuickActionSheet: View {
                         } label: {
                             Label(store.isThai ? "แก้ไขรายละเอียดหนี้สิน" : "Edit Debt Details", systemImage: "pencil")
                         }
+                        Button(role: .destructive) {
+                            showDeleteDebtConfirm = true
+                        } label: {
+                            Label(store.isThai ? "ลบรายการหนี้นี้" : "Delete This Debt", systemImage: "trash")
+                        }
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
-            .kuraKeyboardDoneToolbar(isThai: store.isThai)
-            .navigationTitle(store.isThai ? "จัดการหนี้สินด่วน" : "Debt Quick Action")
+                .kuraKeyboardDoneToolbar(isThai: store.isThai)
+                .navigationTitle(store.isThai ? "จัดการหนี้สินด่วน" : "Debt Quick Action")
                 .scrollContentBackground(.hidden)
-            .background(KuraAmbientBackdrop())
-            .navigationBarTitleDisplayMode(.inline)
+                .background(KuraAmbientBackdrop())
+                .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(store.isThai ? "ปิด" : "Close") { dismiss() }
                     }
                 }
+                .alert(
+                    store.isThai ? "ยืนยันก่อนบันทึก?" : "Confirm Action?",
+                    isPresented: Binding(get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } })
+                ) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingAction = nil }
+                    Button(store.isThai ? "ยืนยัน" : "Confirm") {
+                        if pendingAction == "pay" {
+                            if effectivePayAmt > 0 {
+                                store.recordDebtPayment(
+                                    id: debt.id,
+                                    paymentAmount: effectivePayAmt,
+                                    pocketId: pocketId.isEmpty ? nil : pocketId,
+                                    affectPocket: !pocketId.isEmpty
+                                )
+                                dismiss()
+                            }
+                        } else if pendingAction == "add" {
+                            if enteredAmt > 0 {
+                                store.addDebtAmount(
+                                    id: debt.id,
+                                    addedAmount: enteredAmt,
+                                    affectPocket: !pocketId.isEmpty,
+                                    pocketId: pocketId.isEmpty ? nil : pocketId
+                                )
+                                dismiss()
+                            }
+                        }
+                        pendingAction = nil
+                    }
+                } message: {
+                    let actLabel = pendingAction == "add"
+                        ? (isOwed ? (store.isThai ? "ให้ยืมเพิ่ม" : "Lend more") : (store.isThai ? "เพิ่มยอดหนี้" : "Add debt"))
+                        : (isOwed ? (store.isThai ? "รับเงินคืน" : "Receive payment") : (store.isThai ? "จ่ายคืนหนี้" : "Pay debt"))
+                    let amtShow = pendingAction == "add" ? enteredAmt : effectivePayAmt
+                    let pocketDesc = pocketId.isEmpty
+                        ? (store.isThai ? "ไม่ตัดกระเป๋าเงินใดๆ" : "No pocket will be affected")
+                        : (store.isThai ? "กระเป๋า: \(store.pocketName(for: pocketId))" : "Pocket: \(store.pocketName(for: pocketId))")
+                    Text("\(actLabel) \(debt.name) จำนวน \(KuraDateHelper.formatMoney(amtShow, hideDecimals: store.state.hideDecimals, masked: false)) • \(pocketDesc)")
+                }
+                .alert(
+                    store.isThai ? "ลบและย้อนรายการนี้?" : "Undo & Delete Entry?",
+                    isPresented: Binding(get: { pendingDeleteHistory != nil }, set: { if !$0 { pendingDeleteHistory = nil } })
+                ) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) { pendingDeleteHistory = nil }
+                    Button(store.isThai ? "ลบและคืนยอด" : "Delete & Revert", role: .destructive) {
+                        if let entry = pendingDeleteHistory {
+                            store.deleteDebtPaymentEntry(debtId: debt.id, entry: entry, revertPocket: true)
+                        }
+                        pendingDeleteHistory = nil
+                    }
+                } message: {
+                    Text(store.isThai
+                         ? "ระบบจะลบรายการประวัตินี้ คืนยอดหนี้ และคืนยอดกระเป๋าเงินให้ (หากรายการนี้เคยตัดบัญชี)"
+                         : "This will remove the history entry, revert the debt balance, and restore the pocket balance if affected.")
+                }
+                .alert(
+                    store.isThai ? "ลบรายการหนี้นี้?" : "Delete Debt?",
+                    isPresented: $showDeleteDebtConfirm
+                ) {
+                    Button(store.isThai ? "ยกเลิก" : "Cancel", role: .cancel) {}
+                    Button(store.isThai ? "ลบเลย" : "Delete", role: .destructive) {
+                        store.deleteDebt(id: debt.id)
+                        dismiss()
+                    }
+                } message: {
+                    Text(debt.name)
+                }
                 .onAppear {
-                    pocketId = debt.pocketId ?? store.state.pockets.first?.id ?? ""
+                    pocketId = debt.pocketId ?? ""
                     amountText = debt.remaining > 0 ? String(format: "%.0f", debt.remaining) : ""
                 }
             }
@@ -1211,11 +1437,31 @@ struct BillEditorSheet: View {
                 }
 
                 Section(store.isThai ? "กระเป๋าเงิน & หมายเหตุ" : "Pocket & Note") {
-                    Picker(store.isThai ? "หักจากกระเป๋า" : "Pocket", selection: $pocketId) {
+                    Picker(store.isThai ? "หักจากกระเป๋า (ค่าเริ่มต้น)" : "Default Pocket", selection: $pocketId) {
+                        Text(store.isThai ? "ไม่เลือก (ถามทุกครั้ง / ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
                         ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                     }
                     TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
                         .lineLimit(2...)
+                }
+                if let editing {
+                    Section {
+                        if editing.lastPaidMonth == KuraDateHelper.currentMonthKey() {
+                            Button {
+                                store.unmarkBillPaid(id: editing.id, revertPocket: true)
+                                dismiss()
+                            } label: {
+                                Label(store.isThai ? "ยกเลิกสถานะจ่ายแล้ว (คืนยอดกระเป๋า)" : "Unmark Paid (Revert Pocket)", systemImage: "arrow.uturn.backward")
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                        Button(role: .destructive) {
+                            store.deleteBill(id: editing.id)
+                            dismiss()
+                        } label: {
+                            Label(store.isThai ? "ลบบิลนี้" : "Delete Bill", systemImage: "trash")
+                        }
+                    }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -1259,10 +1505,10 @@ struct BillEditorSheet: View {
                         cyclePreset = "custom"
                         customCycleText = rawCycle == "other" ? "" : rawCycle
                     }
-                    pocketId = editing.pocketId ?? store.state.pockets.first?.id ?? ""
+                    pocketId = editing.pocketId ?? ""
                     note = editing.note ?? ""
                 } else {
-                    pocketId = store.state.pockets.first?.id ?? ""
+                    pocketId = ""
                 }
             }
         }
@@ -1299,10 +1545,21 @@ struct ShoppingEditorSheet: View {
                 }
                 .pickerStyle(.segmented)
                 Picker(store.isThai ? "กระเป๋าเงิน" : "Pocket", selection: $pocketId) {
+                    Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
                     ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                 }
                 TextField(store.isThai ? "รายละเอียด / สเปก" : "Spec / Note", text: $note, axis: .vertical)
                     .lineLimit(2...)
+                if let editing {
+                    Section {
+                        Button(role: .destructive) {
+                            store.deleteShoppingItem(id: editing.id)
+                            dismiss()
+                        } label: {
+                            Label(store.isThai ? "ลบรายการนี้" : "Delete Item", systemImage: "trash")
+                        }
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
@@ -1333,10 +1590,10 @@ struct ShoppingEditorSheet: View {
                     category = editing.category ?? ""
                     phase = editing.phase ?? ""
                     priority = editing.priority ?? ""
-                    pocketId = editing.pocketId ?? store.state.pockets.first?.id ?? ""
+                    pocketId = editing.pocketId ?? ""
                     note = editing.note ?? ""
                 } else {
-                    pocketId = store.state.pockets.first?.id ?? ""
+                    pocketId = ""
                 }
             }
         }
@@ -1368,10 +1625,21 @@ struct DebtEditorSheet: View {
                 }
                 .pickerStyle(.segmented)
                 Picker(store.isThai ? "กระเป๋าที่เกี่ยวข้อง" : "Pocket", selection: $pocketId) {
+                    Text(store.isThai ? "ไม่เลือก (ไม่ตัดบัญชี)" : "None (Do not deduct)").tag("")
                     ForEach(store.state.pockets) { p in Text(p.name).tag(p.id) }
                 }
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
                     .lineLimit(2...)
+                if let editing {
+                    Section {
+                        Button(role: .destructive) {
+                            store.deleteDebt(id: editing.id)
+                            dismiss()
+                        } label: {
+                            Label(store.isThai ? "ลบรายการหนี้นี้" : "Delete Debt", systemImage: "trash")
+                        }
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
@@ -1384,7 +1652,7 @@ struct DebtEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isThai ? "บันทึก" : "Save") {
                         let amt = Double(amountText.replacingOccurrences(of: ",", with: "")) ?? 0
-                        let dir = (kind == "owed") ? "owed" : "owe"
+                        let dir = (kind == "owed") ? "receivable" : "owe"
                         let rType = (kind == "installment") ? "installment" : (kind == "owed" ? "receivable" : "owe")
                         if let editing {
                             store.updateDebt(id: editing.id, name: name, amount: amt, direction: dir, pocketId: pocketId, note: note, rawType: rType)
@@ -1402,10 +1670,10 @@ struct DebtEditorSheet: View {
                     name = editing.name
                     amountText = String(format: "%.0f", editing.amount)
                     kind = editing.direction == "receivable" ? "owed" : (editing.isInstallment ? "installment" : "owe")
-                    pocketId = editing.pocketId ?? store.state.pockets.first?.id ?? ""
+                    pocketId = editing.pocketId ?? ""
                     note = editing.note ?? ""
                 } else {
-                    pocketId = store.state.pockets.first?.id ?? ""
+                    pocketId = ""
                 }
             }
         }
@@ -1477,6 +1745,16 @@ struct PurchaseHistoryEditorSheet: View {
                 }
                 TextField(store.isThai ? "หมายเหตุ" : "Note", text: $note, axis: .vertical)
                     .lineLimit(2...)
+                if let editing {
+                    Section {
+                        Button(role: .destructive) {
+                            store.deletePurchaseHistory(id: editing.id)
+                            dismiss()
+                        } label: {
+                            Label(store.isThai ? "ลบประวัตินี้" : "Delete Record", systemImage: "trash")
+                        }
+                    }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)

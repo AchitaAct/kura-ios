@@ -70,26 +70,111 @@ struct OverviewView: View {
         }
     }
 
+    private func extractHashtags(from text: String) -> Set<String> {
+        var tags = Set<String>()
+        var current: String? = nil
+        let stopChars = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.;:!?()[]{}\"'"))
+        for scalar in text.unicodeScalars {
+            if scalar == "#" {
+                if let c = current, c.count > 1 { tags.insert(c.lowercased()) }
+                current = "#"
+            } else if let c = current {
+                if stopChars.contains(scalar) {
+                    if c.count > 1 { tags.insert(c.lowercased()) }
+                    current = nil
+                } else {
+                    current = c + String(scalar)
+                }
+            }
+        }
+        if let c = current, c.count > 1 { tags.insert(c.lowercased()) }
+        return tags
+    }
+
+    private func normalizeForSmartSearch(_ s: String) -> String {
+        // Strip Thai tone marks (U+0E48..U+0E4C) for typo-tolerant matching
+        let filtered = s.lowercased().unicodeScalars.filter { $0.value < 0x0E48 || $0.value > 0x0E4C }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
+    private func thaiMonthAliases(for dateStr: String) -> String {
+        let parts = dateStr.split(separator: "-")
+        guard parts.count >= 2, let m = Int(parts[1]) else { return "" }
+        let thShort = ["", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."]
+        let thFull = ["", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"]
+        let enShort = ["", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+        guard m >= 1 && m <= 12 else { return "" }
+        let dayPart = parts.count >= 3 ? "\(parts[2])/\(parts[1])" : ""
+        return "\(thShort[m]) \(thFull[m]) \(enShort[m]) \(dayPart)"
+    }
+
+    private func matchesSmartToken(_ token: String, tx: KuraTransaction, hayNorm: String, hayCompact: String, tags: Set<String>) -> Bool {
+        if token.hasPrefix("#") && token.count > 1 {
+            return tags.contains(token.lowercased())
+        }
+        // Amount range / comparison operators: >100, >=100, <50, <=50, 100-300
+        if token.hasPrefix(">="), let v = Double(token.dropFirst(2)) { return tx.amount >= v }
+        if token.hasPrefix("<="), let v = Double(token.dropFirst(2)) { return tx.amount <= v }
+        if token.hasPrefix(">"), let v = Double(token.dropFirst(1)) { return tx.amount > v }
+        if token.hasPrefix("<"), let v = Double(token.dropFirst(1)) { return tx.amount < v }
+        if token.contains("-") && !token.hasPrefix("-") {
+            let bounds = token.split(separator: "-")
+            if bounds.count == 2, let lo = Double(bounds[0]), let hi = Double(bounds[1]) {
+                return tx.amount >= min(lo, hi) && tx.amount <= max(lo, hi)
+            }
+        }
+        // Type aliases
+        if token == "รายรับ" || token == "income" { return tx.type == "income" }
+        if token == "รายจ่าย" || token == "expense" { return tx.type == "expense" }
+        if token == "โอน" || token == "transfer" { return tx.type == "transfer" }
+
+        let normTok = normalizeForSmartSearch(token)
+        let compactTok = normTok.replacingOccurrences(of: " ", with: "")
+        return hayNorm.contains(normTok) || (!compactTok.isEmpty && hayCompact.contains(compactTok))
+    }
+
     private var filteredTxs: [KuraTransaction] {
-        let base = showAllTxs ? store.sortedTxs : monthTxs
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Auto-search across all history when user types a query (Google-style)
+        let base = (showAllTxs || !q.isEmpty) ? store.sortedTxs : monthTxs
+        let queryTokens = q.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         return base.filter { tx in
             if filterPocketId != "all" && tx.pocketId != filterPocketId && tx.toPocketId != filterPocketId {
                 return false
             }
+            let combinedText = tx.title + " " + (tx.note ?? "")
+            let txTags = extractHashtags(from: combinedText)
             if let tag = selectedTag {
-                let targetTag = tag.lowercased()
-                let tokens = (tx.title + " " + (tx.note ?? ""))
-                    .split(whereSeparator: { $0.isWhitespace || ",.;:!?()[]{}\"'".contains($0) })
-                    .map { $0.lowercased() }
-                if !tokens.contains(targetTag) { return false }
+                if !txTags.contains(tag.lowercased()) { return false }
             }
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !q.isEmpty {
+            if !queryTokens.isEmpty {
                 let toName = tx.toPocketId.map { store.pocketName(for: $0) } ?? ""
                 let amtInt = String(Int(tx.amount))
                 let amtDec = String(format: "%.2f", tx.amount)
-                let hay = (tx.title + " " + (tx.note ?? "") + " " + store.pocketName(for: tx.pocketId) + " " + toName + " " + amtInt + " " + amtDec).lowercased()
-                if !hay.contains(q) { return false }
+                let rawHay = [
+                    tx.title,
+                    tx.note ?? "",
+                    store.pocketName(for: tx.pocketId),
+                    toName,
+                    tx.date,
+                    thaiMonthAliases(for: tx.date),
+                    amtInt,
+                    amtDec
+                ].joined(separator: " ")
+                let hayNorm = normalizeForSmartSearch(rawHay)
+                let hayCompact = hayNorm.replacingOccurrences(of: " ", with: "")
+                for rawTok in queryTokens {
+                    if rawTok.hasPrefix("-") && rawTok.count > 1 {
+                        let negTok = String(rawTok.dropFirst())
+                        if matchesSmartToken(negTok, tx: tx, hayNorm: hayNorm, hayCompact: hayCompact, tags: txTags) {
+                            return false
+                        }
+                    } else {
+                        if !matchesSmartToken(rawTok, tx: tx, hayNorm: hayNorm, hayCompact: hayCompact, tags: txTags) {
+                            return false
+                        }
+                    }
+                }
             }
             return true
         }
@@ -1216,8 +1301,8 @@ struct OverviewView: View {
                         Image(systemName: "magnifyingglass")
                             .font(store.appFont(size: 12, weight: .regular))
                             .foregroundStyle(.secondary)
-                        TextField(store.isThai ? "ค้นหารายการ หรือ #แท็ก..." : "Search title or #tag...", text: $searchText)
-                            .font(store.appFont(size: 14, weight: .regular))
+                        TextField(store.isThai ? "ค้นหาอัจฉริยะ (เช่น ข้าว >100 -กาแฟ #แท็ก)..." : "Smart search (e.g. food >100 -coffee #tag)...", text: $searchText)
+                            .font(store.appFont(size: 13.5, weight: .regular))
                         if !searchText.isEmpty {
                             Button { searchText = "" } label: {
                                 Image(systemName: "xmark.circle.fill")
@@ -1248,6 +1333,37 @@ struct OverviewView: View {
                         .padding(.vertical, 9)
                         .kuraCardGlass(cornerRadius: 14)
                     }
+                }
+
+                if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedTag != nil {
+                    let sInc = filteredTxs.filter { $0.type == "income" }.reduce(0.0) { $0 + $1.amount }
+                    let sExp = filteredTxs.filter { $0.type == "expense" }.reduce(0.0) { $0 + $1.amount }
+                    let sNet = sInc - sExp
+                    HStack(spacing: 10) {
+                        Text(store.isThai ? "พบ \(filteredTxs.count) รายการ" : "\(filteredTxs.count) results")
+                            .font(store.appFont(size: 11.5, weight: .bold))
+                            .foregroundStyle(store.accentColor)
+                        Spacer()
+                        if sInc > 0 {
+                            Text("+" + KuraDateHelper.formatMoney(sInc, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                .font(store.appFont(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.green)
+                        }
+                        if sExp > 0 {
+                            Text("-" + KuraDateHelper.formatMoney(sExp, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                                .font(store.appFont(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.red)
+                        }
+                        Text((store.isThai ? "สุทธิ " : "Net ") + (sNet >= 0 ? "+" : "-") + KuraDateHelper.formatMoney(abs(sNet), hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
+                            .font(store.appFont(size: 11, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .kuraCardGlass(cornerRadius: 12)
                 }
 
                 // Clean #Tag filter chips + Manage Tags button

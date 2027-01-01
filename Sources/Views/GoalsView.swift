@@ -9,7 +9,7 @@ struct GoalsView: View {
 
     @State private var mainTab: Int = 0 // 0 = Goals & Budgets, 1 = Portfolio DCA
     @State private var goalFilter: String = "all" // "all" | "goal" | "budget"
-    @State private var budgetDisplayMode: String = "spent" // "spent" | "remaining"
+    @State private var budgetDisplayModeOverride: String? = nil // nil = per-plan | "spent" | "remaining"
     @State private var portfolioRange: String = "all" // "3m" | "1y" | "all"
 
     @State private var showAddUnified: Bool = false
@@ -246,7 +246,12 @@ struct GoalsView: View {
 
     @ViewBuilder
     private var goalsAndBudgetsSection: some View {
-        let standaloneBudgets: [KuraBudget] = (goalFilter == "goal") ? [] : store.state.budgets
+        let standaloneBudgets: [KuraBudget] = store.state.budgets.filter { b in
+            let isStandaloneGoal = (b.role ?? "budget").lowercased() == "goal"
+            if goalFilter == "goal" { return isStandaloneGoal }
+            if goalFilter == "budget" { return !isStandaloneGoal }
+            return true
+        }
         VStack(alignment: .leading, spacing: 12) {
             // Filter chips
             HStack(spacing: 8) {
@@ -263,26 +268,26 @@ struct GoalsView: View {
                         .font(store.appFont(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                     Button {
-                        budgetDisplayMode = "spent"
+                        budgetDisplayModeOverride = (budgetDisplayModeOverride == "spent") ? nil : "spent"
                     } label: {
                         Text(store.isThai ? "ดูยอดที่ใช้ไป" : "Spent")
                             .font(store.appFont(size: 11, weight: .semibold))
-                            .foregroundStyle(budgetDisplayMode == "spent" ? Color.white : Color.secondary)
+                            .foregroundStyle(budgetDisplayModeOverride == "spent" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .kuraLiquidCapsule(tint: budgetDisplayMode == "spent" ? store.accentColor : nil, interactive: true)
+                            .kuraLiquidCapsule(tint: budgetDisplayModeOverride == "spent" ? store.accentColor : nil, interactive: true)
                     }
                     .buttonStyle(.plain)
 
                     Button {
-                        budgetDisplayMode = "remaining"
+                        budgetDisplayModeOverride = (budgetDisplayModeOverride == "remaining") ? nil : "remaining"
                     } label: {
                         Text(store.isThai ? "ดูยอดคงเหลือจริง" : "Remaining")
                             .font(store.appFont(size: 11, weight: .semibold))
-                            .foregroundStyle(budgetDisplayMode == "remaining" ? Color.white : Color.secondary)
+                            .foregroundStyle(budgetDisplayModeOverride == "remaining" ? Color.white : Color.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .kuraLiquidCapsule(tint: budgetDisplayMode == "remaining" ? store.accentColor : nil, interactive: true)
+                            .kuraLiquidCapsule(tint: budgetDisplayModeOverride == "remaining" ? store.accentColor : nil, interactive: true)
                     }
                     .buttonStyle(.plain)
                 }
@@ -320,6 +325,7 @@ struct GoalsView: View {
                         } label: {
                             Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                     .contextMenu {
                         Button { editingBudget = budget } label: {
@@ -330,6 +336,7 @@ struct GoalsView: View {
                         } label: {
                             Label(store.isThai ? "ลบงบประมาณ" : "Delete", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
             }
         }
@@ -358,13 +365,13 @@ struct GoalsView: View {
 
         let displayPrimary: Double = isGoal
             ? pocket.balance
-            : (budgetDisplayMode == "spent" ? spentThisMonth : pocket.balance)
+            : ((budgetDisplayModeOverride ?? "spent") == "spent" ? spentThisMonth : pocket.balance)
 
         let ratio: Double = {
             guard target > 0 else { return 0 }
             if isGoal {
                 return min(1.0, max(0.0, pocket.balance / target))
-            } else if budgetDisplayMode == "spent" {
+            } else if (budgetDisplayModeOverride ?? "spent") == "spent" {
                 return min(1.0, max(0.0, spentThisMonth / target))
             } else {
                 return min(1.0, max(0.0, pocket.balance / target))
@@ -409,7 +416,7 @@ struct GoalsView: View {
                         }
                         Text(isGoal
                              ? (store.isThai ? "เป้าหมายออม" : "Savings Goal")
-                             : (budgetDisplayMode == "spent"
+                             : ((budgetDisplayModeOverride ?? "spent") == "spent"
                                 ? (store.isThai ? "คุมงบ · ใช้ไปแล้วเดือนนี้" : "Budget · Spent this month")
                                 : (store.isThai ? "คุมงบ · คงเหลือจริง" : "Budget · Remaining")))
                             .font(store.appFont(size: 11, weight: .regular))
@@ -452,8 +459,18 @@ struct GoalsView: View {
         let remaining = max(0, budget.limit - spent)
         let cycleLow = (budget.cycle ?? "monthly").lowercased()
         let isWeekly = cycleLow.contains("week") || cycleLow.contains("สัปดาห์")
-        let cycleLabel = isWeekly ? (store.isThai ? "รายสัปดาห์" : "Weekly") : (store.isThai ? "รายเดือน" : "Monthly")
-        let effectiveMode = budgetDisplayMode
+        let isYearly = cycleLow.contains("year") || cycleLow.contains("annual") || cycleLow.contains("ปี")
+        let isCustomCycle = cycleLow == "custom" || (budget.cycleDays != nil && budget.cycleDays != 7 && budget.cycleDays != 30 && budget.cycleDays != 31 && !isWeekly && !isYearly)
+        let cycleLabel: String = {
+            if isCustomCycle, let days = budget.cycleDays, days > 0 {
+                return store.isThai ? "ทุก \(days) วัน" : "Every \(days)d"
+            }
+            if isWeekly { return store.isThai ? "รายสัปดาห์" : "Weekly" }
+            if isYearly { return store.isThai ? "รายปี" : "Yearly" }
+            return store.isThai ? "รายเดือน" : "Monthly"
+        }()
+        let planMode = (budget.displayMode ?? "spent").lowercased() == "remaining" ? "remaining" : "spent"
+        let effectiveMode = budgetDisplayModeOverride ?? planMode
         let primaryVal = effectiveMode == "remaining" ? remaining : spent
         let ratio: Double = {
             guard budget.limit > 0 else { return 0 }
@@ -463,6 +480,7 @@ struct GoalsView: View {
             return min(1.0, max(0.0, spent / budget.limit))
         }()
         let isOver = budget.limit > 0 && spent > budget.limit
+        let kwList = (budget.keywords ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
         return Button {
             editingBudget = budget
@@ -518,6 +536,13 @@ struct GoalsView: View {
 
                 ProgressView(value: ratio)
                     .tint(isOver ? Color.red : bColor)
+
+                if !kwList.isEmpty {
+                    Text((store.isThai ? "คีย์เวิร์ด: " : "Keywords: ") + kwList.joined(separator: ", "))
+                        .font(store.appFont(size: 11, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -751,6 +776,7 @@ struct GoalsView: View {
                     } label: {
                         Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                     }
+                                                .tint(.red)
                 }
                 .kuraGroupedCardRow(isFirst: isFirst, isLast: isLast, cornerRadius: 20, scheme: scheme)
                 .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 14 : 0, trailing: 16))
@@ -760,6 +786,7 @@ struct GoalsView: View {
                     } label: {
                         Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                     }
+                                                .tint(.red)
                 }
             }
         }
@@ -802,6 +829,7 @@ struct PortfolioEditorSheet: View {
                         } label: {
                             Label(store.isThai ? "ลบรายการนี้" : "Delete Record", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                 }
             }
@@ -868,7 +896,11 @@ struct UnifiedGoalBudgetEditorSheet: View {
     @State private var mode: String = "goal" // "goal" | "budget"
     @State private var linkToPocket: Bool = true
     @State private var cycle: String = "monthly"
+    @State private var cycleDaysText: String = "30"
+    @State private var displayMode: String = "spent"
+    @State private var spentText: String = "0"
     @State private var keywordsText: String = ""
+    @State private var noteText: String = ""
     @State private var colorHex: String = "#EA580C"
     @State private var showDeleteConfirm: Bool = false
 
@@ -915,10 +947,28 @@ struct UnifiedGoalBudgetEditorSheet: View {
                         Picker(store.isThai ? "รอบการคำนวณ" : "Cycle", selection: $cycle) {
                             Text(store.isThai ? "รายสัปดาห์" : "Weekly").tag("weekly")
                             Text(store.isThai ? "รายเดือน" : "Monthly").tag("monthly")
+                            Text(store.isThai ? "กำหนดวัน" : "Custom").tag("custom")
                         }
                         .pickerStyle(.segmented)
 
-                        TextField(store.isThai ? "คำค้นหาคั่นด้วยคอมม่า (เช่น กาแฟ, ข้าว)" : "Keywords (comma-separated)", text: $keywordsText)
+                        if cycle == "custom" {
+                            TextField(store.isThai ? "จำนวนวันต่อรอบ (เช่น 14)" : "Cycle days (e.g. 14)", text: $cycleDaysText)
+                                .keyboardType(.numberPad)
+                        }
+
+                        Picker(store.isThai ? "โหมดแสดงผล" : "Display Mode", selection: $displayMode) {
+                            Text(store.isThai ? "ยอดใช้ไป" : "Spent").tag("spent")
+                            Text(store.isThai ? "ยอดคงเหลือ" : "Remaining").tag("remaining")
+                        }
+                        .pickerStyle(.segmented)
+
+                        TextField(store.isThai ? "ยอดใช้ไปปัจจุบัน (คอลัมน์ E)" : "Current spent", text: $spentText)
+                            .keyboardType(.decimalPad)
+
+                        TextField(store.isThai ? "คำค้นหาคั่นด้วยคอมม่า (เช่น ค่ารถ, bts, mrt)" : "Keywords (comma-separated)", text: $keywordsText)
+
+                        TextField(store.isThai ? "หมายเหตุ (ไม่บังคับ)" : "Note (optional)", text: $noteText, axis: .vertical)
+                            .lineLimit(2...)
                     }
                 }
 
@@ -949,6 +999,7 @@ struct UnifiedGoalBudgetEditorSheet: View {
                         } label: {
                             Label(store.isThai ? "ลบงบประมาณนี้" : "Delete Budget", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                 }
             }
@@ -965,6 +1016,13 @@ struct UnifiedGoalBudgetEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(store.isThai ? "บันทึก" : "Save") {
                         let targetVal = Double(targetText.replacingOccurrences(of: ",", with: "")) ?? 0
+                        let spentVal = Double(spentText.replacingOccurrences(of: ",", with: "")) ?? 0
+                        let resolvedDays: Int = {
+                            if cycle == "custom" {
+                                return max(1, Int(cycleDaysText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 30)
+                            }
+                            return cycle == "weekly" ? 7 : 30
+                        }()
                         let kwList = keywordsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
                         if let editingBudget {
                             store.updateBudget(
@@ -972,9 +1030,12 @@ struct UnifiedGoalBudgetEditorSheet: View {
                                 name: name,
                                 limit: targetVal,
                                 cycle: cycle,
+                                cycleDays: resolvedDays,
                                 keywords: kwList,
                                 color: colorHex,
-                                displayMode: editingBudget.displayMode ?? "spent"
+                                displayMode: displayMode,
+                                spent: spentVal,
+                                note: noteText
                             )
                         } else if linkToPocket {
                             let startBal = Double(initialBalanceText.replacingOccurrences(of: ",", with: "")) ?? 0
@@ -992,8 +1053,13 @@ struct UnifiedGoalBudgetEditorSheet: View {
                                 name: name,
                                 limit: targetVal,
                                 cycle: cycle,
+                                cycleDays: resolvedDays,
                                 keywords: kwList,
-                                color: colorHex
+                                color: colorHex,
+                                displayMode: displayMode,
+                                spent: spentVal,
+                                note: noteText,
+                                role: mode
                             )
                         }
                         dismiss()
@@ -1016,10 +1082,20 @@ struct UnifiedGoalBudgetEditorSheet: View {
                     name = b.name
                     targetText = String(format: "%.0f", b.limit)
                     linkToPocket = false
-                    mode = "budget"
+                    mode = (b.role ?? "budget").lowercased() == "goal" ? "goal" : "budget"
                     let cLow = (b.cycle ?? "monthly").lowercased()
-                    cycle = (cLow.contains("week") || cLow.contains("สัปดาห์")) ? "weekly" : "monthly"
+                    if cLow == "custom" || (b.cycleDays != nil && b.cycleDays != 7 && b.cycleDays != 30 && b.cycleDays != 31 && !cLow.contains("week") && !cLow.contains("month")) {
+                        cycle = "custom"
+                    } else if cLow.contains("week") || cLow.contains("สัปดาห์") {
+                        cycle = "weekly"
+                    } else {
+                        cycle = "monthly"
+                    }
+                    cycleDaysText = String(b.resolvedCycleDays)
+                    displayMode = (b.displayMode ?? "spent").lowercased() == "remaining" ? "remaining" : "spent"
+                    spentText = String(format: "%.0f", b.spent ?? 0)
                     keywordsText = (b.keywords ?? []).joined(separator: ", ")
+                    noteText = b.note ?? ""
                     colorHex = b.color ?? "#EA580C"
                 }
             }

@@ -180,6 +180,7 @@ struct SplitIncomeSheet: View {
                                     } label: {
                                         Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                     }
+                                                .tint(.red)
                                     Button {
                                         beginEditing(item.rule)
                                     } label: {

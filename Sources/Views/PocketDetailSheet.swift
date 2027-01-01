@@ -252,6 +252,7 @@ struct PocketDetailSheet: View {
                                     } label: {
                                         Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                                     }
+                                                .tint(.red)
                                 }
                                 .kuraGroupedCardRow(isFirst: isFirst, isLast: isLast, cornerRadius: 20, scheme: scheme)
                                 .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 20 : 0, trailing: 16))
@@ -261,6 +262,7 @@ struct PocketDetailSheet: View {
                                     } label: {
                                         Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                     }
+                                                .tint(.red)
                                 }
                             }
 
@@ -436,6 +438,7 @@ struct PocketEditorSheet: View {
                         } label: {
                             Label(store.isThai ? "ลบกระเป๋านี้" : "Delete Pocket", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                 }
             }

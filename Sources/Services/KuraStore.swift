@@ -138,6 +138,8 @@ final class KuraStore: ObservableObject {
 
     /// Lossless backup of the full remote JSON object so pushing never drops extra v3/v4 fields.
     private var rawCloudState: [String: Any] = [:]
+    /// Persistent per-bill pocket preferences so GAS default "p1" fallback never overwrites user choices.
+    private var billPocketOverrides: [String: String] = [:]
 
     private var localFileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -183,6 +185,9 @@ final class KuraStore: ObservableObject {
         self.startHidden = UserDefaults.standard.bool(forKey: "kura_start_hidden")
         self.primaryAccentHex = UserDefaults.standard.string(forKey: "kura_primary_accent") ?? "#EA580C"
 
+        if let savedBillPockets = UserDefaults.standard.dictionary(forKey: "kura_bill_pocket_overrides") as? [String: String] {
+            self.billPocketOverrides = savedBillPockets
+        }
         if let stsData = UserDefaults.standard.data(forKey: "kura_sts_config"),
            let decodedSTS = try? JSONDecoder().decode(KuraSafeToSpendConfig.self, from: stsData) {
             self.safeToSpendConfig = decodedSTS
@@ -697,13 +702,21 @@ final class KuraStore: ObservableObject {
         let currentMonth = KuraDateHelper.currentMonthKey()
         let startOfWeek = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
         let weekStartISO = KuraDateHelper.isoString(from: startOfWeek)
+        let customDays = budget.cycleDays ?? 0
+        let customStartISO: String = {
+            let daysBack = max(1, customDays) - 1
+            let startDate = cal.date(byAdding: .day, value: -daysBack, to: now) ?? now
+            return KuraDateHelper.isoString(from: startDate)
+        }()
 
         let keywords = (budget.keywords ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }
         let nameKey = budget.name.lowercased()
 
         let matched = state.txs.filter { tx in
             guard tx.type == "expense" else { return false }
-            if cycle.contains("week") || cycle.contains("สัปดาห์") {
+            if cycle == "custom" || (customDays > 0 && customDays != 7 && customDays != 30 && customDays != 31 && !cycle.contains("week") && !cycle.contains("month") && !cycle.contains("year")) {
+                guard tx.date >= customStartISO && tx.date <= todayISO else { return false }
+            } else if cycle.contains("week") || cycle.contains("สัปดาห์") {
                 guard tx.date >= weekStartISO && tx.date <= todayISO else { return false }
             } else if cycle.contains("year") || cycle.contains("annual") || cycle.contains("ปี") {
                 guard String(tx.date.prefix(4)) == String(currentMonth.prefix(4)) else { return false }
@@ -720,38 +733,87 @@ final class KuraStore: ObservableObject {
             return hay.contains(nameKey)
         }
         let computed = matched.reduce(0) { $0 + $1.amount }
-        if !state.txs.isEmpty { return computed }
-        return budget.spent ?? 0
+        let sheetSpent = max(0, budget.spent ?? 0)
+        return max(computed, sheetSpent)
     }
 
-    func addBudget(name: String, limit: Double, cycle: String = "monthly", keywords: [String] = [], color: String = "#EA580C", displayMode: String = "spent", pocketId: String? = nil) {
+    func addBudget(
+        name: String,
+        limit: Double,
+        cycle: String = "monthly",
+        cycleDays: Int? = nil,
+        keywords: [String] = [],
+        color: String = "#EA580C",
+        displayMode: String = "spent",
+        spent: Double? = 0,
+        note: String? = nil,
+        role: String = "budget",
+        pocketId: String? = nil
+    ) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, limit > 0 else { return }
+        let resolvedDays: Int = {
+            if let d = cycleDays, d > 0 { return d }
+            let low = cycle.lowercased()
+            if low.contains("week") || low.contains("สัปดาห์") { return 7 }
+            if low.contains("year") || low.contains("annual") || low.contains("ปี") { return 365 }
+            return 30
+        }()
+        let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let b = KuraBudget(
-            id: "bg_" + String(Int(Date().timeIntervalSince1970 * 1000)),
+            id: "sp_" + String(Int(Date().timeIntervalSince1970 * 1000)),
             name: clean,
-            spent: 0,
+            role: role,
+            spent: max(0, spent ?? 0),
             limit: limit,
             color: color,
             pocketId: pocketId,
             cycle: cycle,
+            cycleDays: resolvedDays,
             keywords: keywords.isEmpty ? nil : keywords,
-            displayMode: displayMode
+            displayMode: displayMode,
+            note: (cleanNote?.isEmpty == false) ? cleanNote : nil
         )
         state.budgets.append(b)
         persistAndMaybePush()
     }
 
-    func updateBudget(id: String, name: String, limit: Double, cycle: String, keywords: [String], color: String, displayMode: String) {
+    func updateBudget(
+        id: String,
+        name: String,
+        limit: Double,
+        cycle: String,
+        cycleDays: Int? = nil,
+        keywords: [String],
+        color: String,
+        displayMode: String,
+        spent: Double? = nil,
+        note: String? = nil
+    ) {
         guard let idx = state.budgets.firstIndex(where: { $0.id == id }) else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, limit > 0 else { return }
+        let resolvedDays: Int = {
+            if let d = cycleDays, d > 0 { return d }
+            let low = cycle.lowercased()
+            if low.contains("week") || low.contains("สัปดาห์") { return 7 }
+            if low.contains("year") || low.contains("annual") || low.contains("ปี") { return 365 }
+            return 30
+        }()
         state.budgets[idx].name = clean
         state.budgets[idx].limit = limit
         state.budgets[idx].cycle = cycle
+        state.budgets[idx].cycleDays = resolvedDays
         state.budgets[idx].keywords = keywords.isEmpty ? nil : keywords
         state.budgets[idx].color = color
         state.budgets[idx].displayMode = displayMode
+        if let s = spent {
+            state.budgets[idx].spent = max(0, s)
+        }
+        if let n = note {
+            let trimmed = n.trimmingCharacters(in: .whitespacesAndNewlines)
+            state.budgets[idx].note = trimmed.isEmpty ? nil : trimmed
+        }
         persistAndMaybePush()
     }
 
@@ -935,9 +997,10 @@ final class KuraStore: ObservableObject {
 
     func loadLocal() {
         guard let data = try? Data(contentsOf: localFileURL),
-              let decoded = try? JSONDecoder().decode(KuraLocalState.self, from: data) else {
+              var decoded = try? JSONDecoder().decode(KuraLocalState.self, from: data) else {
             return
         }
+        decoded.bills = normalizeBillPockets(decoded.bills)
         self.state = decoded
     }
 
@@ -1330,22 +1393,73 @@ final class KuraStore: ObservableObject {
 
     // MARK: - Bills
 
+    private func saveBillPocketOverrides() {
+        UserDefaults.standard.set(billPocketOverrides, forKey: "kura_bill_pocket_overrides")
+    }
+
+    private func recordBillPocketOverride(id: String, name: String, pocketId: String?) {
+        let cleanPid = pocketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        billPocketOverrides[id] = cleanPid
+        let nameKey = "name:" + name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        billPocketOverrides[nameKey] = cleanPid
+        saveBillPocketOverrides()
+    }
+
+    /// Prevents GAS's fallback `"p1"` (when the Bills tab has no Pocket column) from forcing every bill
+    /// onto the first pocket ("เงินสำรองฉุกเฉิน"). Preserves user-chosen pockets across sync pulls,
+    /// and automatically adopts genuine non-`p1` pocket IDs if a Pocket column is added to the Sheet later.
+    private func normalizeBillPockets(_ bills: [KuraBill]) -> [KuraBill] {
+        var overridesChanged = false
+        let normalized: [KuraBill] = bills.map { bill in
+            var copy = bill
+            let rawPid = bill.pocketId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let nameKey = "name:" + bill.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let savedOverride = billPocketOverrides[bill.id] ?? billPocketOverrides[nameKey]
+
+            if !rawPid.isEmpty && rawPid != "p1" {
+                // Sheet/GAS supplied a real non-fallback pocket ID (2-way sync column support)
+                copy.pocketId = rawPid
+                if billPocketOverrides[bill.id] != rawPid {
+                    billPocketOverrides[bill.id] = rawPid
+                    billPocketOverrides[nameKey] = rawPid
+                    overridesChanged = true
+                }
+            } else if let saved = savedOverride {
+                // Restore user's explicit choice ("" = none, or specific pocket like เงินเก็บรายเดือน / p1)
+                copy.pocketId = saved.isEmpty ? nil : saved
+            } else if rawPid == "p1" {
+                // Unset in Sheet (GAS fallback to first pocket) -> default to None instead of p1
+                copy.pocketId = nil
+            } else {
+                copy.pocketId = nil
+            }
+            return copy
+        }
+        if overridesChanged {
+            saveBillPocketOverrides()
+        }
+        return normalized
+    }
+
     func addBill(name: String, amount: Double, dueDay: Int, dueText: String? = nil, cycle: String = "monthly", pocketId: String?, color: String = "#F59E0B", note: String? = nil) {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, amount > 0 else { return }
+        let cleanPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let billId = "b_" + String(Int(Date().timeIntervalSince1970 * 1000))
         let bill = KuraBill(
-            id: "b_" + String(Int(Date().timeIntervalSince1970 * 1000)),
+            id: billId,
             name: clean,
             amount: amount,
             dueDay: min(31, max(1, dueDay)),
             dueText: (dueText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : dueText,
             cycle: cycle,
-            pocketId: pocketId,
+            pocketId: cleanPid,
             lastPaidMonth: nil,
             color: color,
             note: (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
         )
         state.bills.append(bill)
+        recordBillPocketOverride(id: billId, name: clean, pocketId: cleanPid)
         refreshBillNotificationsIfEnabled()
         persistAndMaybePush()
     }
@@ -1354,13 +1468,15 @@ final class KuraStore: ObservableObject {
         guard let idx = state.bills.firstIndex(where: { $0.id == id }) else { return }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, amount > 0 else { return }
+        let cleanPid = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId?.trimmingCharacters(in: .whitespacesAndNewlines)
         state.bills[idx].name = clean
         state.bills[idx].amount = amount
         state.bills[idx].dueDay = min(31, max(1, dueDay))
         state.bills[idx].dueText = (dueText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : dueText
         state.bills[idx].cycle = cycle
-        state.bills[idx].pocketId = (pocketId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : pocketId
+        state.bills[idx].pocketId = cleanPid
         state.bills[idx].note = (note?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) ? nil : note
+        recordBillPocketOverride(id: id, name: clean, pocketId: cleanPid)
         refreshBillNotificationsIfEnabled()
         persistAndMaybePush()
     }
@@ -1424,6 +1540,12 @@ final class KuraStore: ObservableObject {
     }
 
     func deleteBill(id: String) {
+        if let existing = state.bills.first(where: { $0.id == id }) {
+            let nameKey = "name:" + existing.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            billPocketOverrides.removeValue(forKey: id)
+            billPocketOverrides.removeValue(forKey: nameKey)
+            saveBillPocketOverrides()
+        }
         state.bills.removeAll { $0.id == id }
         hasPendingIntentionalDeletion = true
         refreshBillNotificationsIfEnabled()
@@ -1809,6 +1931,18 @@ final class KuraStore: ObservableObject {
                 let stateData = try JSONSerialization.data(withJSONObject: remoteState)
                 let decoded = try JSONDecoder().decode(KuraLocalState.self, from: stateData)
                 var mergedState = decoded
+                // Guard against blank/0-amount ghost rows synced from empty Google Sheet rows
+                mergedState.txs = mergedState.txs.filter { tx in
+                    let isGhostZero = abs(tx.amount) < 0.0001
+                        && (tx.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        && (tx.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || tx.title == "รายรับ"
+                            || tx.title == "Income"
+                            || tx.pocketId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    return !isGhostZero
+                }
+                // Guard against GAS default "p1" fallback on Bills (preserve user-chosen pockets across syncs)
+                mergedState.bills = normalizeBillPockets(mergedState.bills)
                 if !decoded.customTags.isEmpty && !self.hasPendingIntentionalDeletion {
                     let filteredRemote = decoded.customTags.filter { !self.hiddenTags.contains($0.hashtag.lowercased()) }
                     self.customTags = filteredRemote

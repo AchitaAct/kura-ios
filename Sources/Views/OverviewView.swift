@@ -269,15 +269,20 @@ struct OverviewView: View {
                                                 cornerRadius: 18,
                                                 scheme: scheme
                                             )
-                                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: isLast ? 14 : 0, trailing: 16))
+                                            .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                                 Button(role: .destructive) {
                                                     pendingDeleteTx = tx
                                                 } label: {
                                                     Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                                 }
+                                                .tint(.red)
                                             }
                                     }
+
+                                    Color.clear
+                                        .frame(height: 12)
+                                        .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                                 }
                             }
                         }
@@ -1607,6 +1612,7 @@ struct OverviewView: View {
             } label: {
                 Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
             }
+                                                .tint(.red)
         }
     }
 }
@@ -1662,6 +1668,7 @@ struct QuickPresetManagerSheet: View {
                             } label: {
                                 Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                             }
+                                                .tint(.red)
                         }
                         .contextMenu {
                             Button {
@@ -1674,6 +1681,7 @@ struct QuickPresetManagerSheet: View {
                             } label: {
                                 Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                             }
+                                                .tint(.red)
                         }
                     }
                 }

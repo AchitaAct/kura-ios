@@ -213,11 +213,13 @@ struct KuraGoal: Identifiable, Codable, Hashable {
 struct KuraBudget: Identifiable, Codable, Hashable {
     var id: String
     var name: String
+    var role: String?
     var spent: Double?
     var limit: Double
     var color: String?
     var pocketId: String?
     var cycle: String?
+    var cycleDays: Int?
     var keywords: [String]?
     var displayMode: String?
     var note: String?
@@ -225,43 +227,58 @@ struct KuraBudget: Identifiable, Codable, Hashable {
     init(
         id: String,
         name: String,
+        role: String? = "budget",
         spent: Double? = nil,
         limit: Double,
         color: String? = "#EA580C",
         pocketId: String? = nil,
         cycle: String? = "monthly",
+        cycleDays: Int? = nil,
         keywords: [String]? = nil,
         displayMode: String? = "spent",
         note: String? = nil
     ) {
         self.id = id
         self.name = name
+        self.role = role
         self.spent = spent
         self.limit = limit
         self.color = color
         self.pocketId = pocketId
         self.cycle = cycle
+        self.cycleDays = cycleDays
         self.keywords = keywords
         self.displayMode = displayMode
         self.note = note
     }
 
+    var resolvedCycleDays: Int {
+        if let d = cycleDays, d > 0 { return d }
+        let low = (cycle ?? "monthly").lowercased()
+        if low.contains("week") || low.contains("สัปดาห์") { return 7 }
+        if low.contains("year") || low.contains("annual") || low.contains("ปี") { return 365 }
+        return 30
+    }
+
     enum CodingKeys: String, CodingKey {
-        case id, name, title, spent, current, limit, target, amount, color, pocketId, cycle, period, keywords, keyword, displayMode, mode, note
+        case id, name, title, role, spent, current, limit, target, amount, color, pocketId, cycle, budgetCycle, period, cycleDays, budgetCycleDays, keywords, keyword, displayMode, mode, note
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
         self.name = decodeFlexibleString(c, keys: [.name, .title], defaultValue: "Budget")
+        self.role = decodeFlexibleString(c, keys: [.role], defaultValue: "budget")
         let sp = decodeFlexibleDouble(c, keys: [.spent, .current], defaultValue: -1)
         self.spent = sp >= 0 ? sp : nil
         self.limit = decodeFlexibleDouble(c, keys: [.limit, .target, .amount], defaultValue: 0)
         self.color = try? c.decode(String.self, forKey: .color)
         self.pocketId = try? c.decode(String.self, forKey: .pocketId)
-        self.cycle = decodeFlexibleString(c, keys: [.cycle, .period], defaultValue: "monthly")
+        self.cycle = decodeFlexibleString(c, keys: [.budgetCycle, .cycle, .period], defaultValue: "monthly")
+        let cd = decodeFlexibleInt(c, keys: [.budgetCycleDays, .cycleDays], defaultValue: 0)
+        self.cycleDays = cd > 0 ? cd : nil
         if let arr = try? c.decode([String].self, forKey: .keywords) {
-            self.keywords = arr
+            self.keywords = arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         } else if let rawKw = try? c.decode(String.self, forKey: .keywords), !rawKw.isEmpty {
             self.keywords = rawKw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         } else if let rawKw = try? c.decode(String.self, forKey: .keyword), !rawKw.isEmpty {
@@ -275,16 +292,28 @@ struct KuraBudget: Identifiable, Codable, Hashable {
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        let resolvedRole = (role?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? role! : "budget"
+        let resolvedCycle = (cycle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? cycle! : "monthly"
+        let resolvedMode = (displayMode?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? displayMode! : "spent"
+        let resolvedColor = (color?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? color! : "#EA580C"
+        let kwString = (keywords ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: ", ")
+
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
-        try c.encodeIfPresent(spent, forKey: .spent)
+        try c.encode(resolvedRole, forKey: .role)
+        try c.encode(limit, forKey: .target)
         try c.encode(limit, forKey: .limit)
-        try c.encodeIfPresent(color, forKey: .color)
+        try c.encode(spent ?? 0, forKey: .current)
+        try c.encode(spent ?? 0, forKey: .spent)
+        try c.encode(kwString, forKey: .keywords)
+        try c.encode(resolvedCycle, forKey: .budgetCycle)
+        try c.encode(resolvedCycle, forKey: .cycle)
+        try c.encode(resolvedCycleDays, forKey: .budgetCycleDays)
+        try c.encode(resolvedCycleDays, forKey: .cycleDays)
+        try c.encode(resolvedMode, forKey: .displayMode)
+        try c.encode(resolvedColor, forKey: .color)
+        try c.encode(note ?? "", forKey: .note)
         try c.encodeIfPresent(pocketId, forKey: .pocketId)
-        try c.encodeIfPresent(cycle, forKey: .cycle)
-        try c.encodeIfPresent(keywords, forKey: .keywords)
-        try c.encodeIfPresent(displayMode, forKey: .displayMode)
-        try c.encodeIfPresent(note, forKey: .note)
     }
 }
 
@@ -364,7 +393,7 @@ struct KuraBill: Identifiable, Codable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, amount, price, dueDay, dueDate, dueText, cycle, type, pocketId, lastPaidMonth, paid, color, note
+        case id, name, title, amount, price, day, dueDay, dueDate, dueText, cycle, type, pocketId, lastPaidMonth, paid, color, note, detail, statusNote
     }
 
     init(from decoder: Decoder) throws {
@@ -372,10 +401,11 @@ struct KuraBill: Identifiable, Codable, Hashable {
         self.id = decodeFlexibleString(c, keys: [.id], defaultValue: UUID().uuidString)
         self.name = decodeFlexibleString(c, keys: [.name, .title], defaultValue: "Bill")
         self.amount = decodeFlexibleDouble(c, keys: [.amount, .price], defaultValue: 0)
-        self.dueDay = min(31, max(1, decodeFlexibleInt(c, keys: [.dueDay, .dueDate, .dueText], defaultValue: 1)))
+        self.dueDay = min(31, max(1, decodeFlexibleInt(c, keys: [.dueDay, .day, .dueDate, .dueText], defaultValue: 1)))
         self.dueText = try? c.decode(String.self, forKey: .dueText)
         self.cycle = decodeFlexibleString(c, keys: [.cycle, .type], defaultValue: "monthly")
-        self.pocketId = try? c.decode(String.self, forKey: .pocketId)
+        let rawPid = (try? c.decode(String.self, forKey: .pocketId))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.pocketId = (rawPid?.isEmpty == false) ? rawPid : nil
         if let lpm = try? c.decode(String.self, forKey: .lastPaidMonth), !lpm.isEmpty {
             self.lastPaidMonth = lpm
         } else if let paidBool = try? c.decode(Bool.self, forKey: .paid), paidBool {
@@ -384,7 +414,15 @@ struct KuraBill: Identifiable, Codable, Hashable {
             self.lastPaidMonth = nil
         }
         self.color = try? c.decode(String.self, forKey: .color)
-        self.note = try? c.decode(String.self, forKey: .note)
+        let rawNote = (try? c.decode(String.self, forKey: .note))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawDetail = (try? c.decode(String.self, forKey: .detail))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawStatus = (try? c.decode(String.self, forKey: .statusNote))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let n = rawNote, !n.isEmpty {
+            self.note = n
+        } else {
+            let combined = [rawDetail, rawStatus].compactMap { ($0?.isEmpty == false) ? $0 : nil }.joined(separator: " · ")
+            self.note = combined.isEmpty ? nil : combined
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -392,10 +430,11 @@ struct KuraBill: Identifiable, Codable, Hashable {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(amount, forKey: .amount)
+        try c.encode(dueDay, forKey: .day)
         try c.encode(dueDay, forKey: .dueDay)
         try c.encodeIfPresent(dueText, forKey: .dueText)
         try c.encodeIfPresent(cycle, forKey: .cycle)
-        try c.encodeIfPresent(pocketId, forKey: .pocketId)
+        try c.encode(pocketId ?? "", forKey: .pocketId)
         try c.encodeIfPresent(lastPaidMonth, forKey: .lastPaidMonth)
         try c.encode(lastPaidMonth == KuraDateHelper.currentMonthKey(), forKey: .paid)
         try c.encodeIfPresent(color, forKey: .color)
@@ -770,7 +809,7 @@ struct KuraLocalState: Codable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case lang, dark, hideDecimals, privacy, pockets, txs, presets, goals, budgets, budgetItems, bills, shopping, purchaseHistory, portfolio, dcas, splitRules, debts, customTags
+        case lang, dark, hideDecimals, privacy, pockets, txs, presets, goals, budgets, budgetItems, standalonePlans, bills, shopping, purchaseHistory, portfolio, dcas, splitRules, debts, customTags
     }
 
     init(from decoder: Decoder) throws {
@@ -783,9 +822,18 @@ struct KuraLocalState: Codable {
         self.txs = (try? c.decode([KuraTransaction].self, forKey: .txs)) ?? []
         self.presets = (try? c.decode([KuraPreset].self, forKey: .presets)) ?? []
         self.goals = (try? c.decode([KuraGoal].self, forKey: .goals)) ?? []
+        let sp = (try? c.decode([KuraBudget].self, forKey: .standalonePlans)) ?? []
         let b1 = (try? c.decode([KuraBudget].self, forKey: .budgets)) ?? []
         let b2 = (try? c.decode([KuraBudget].self, forKey: .budgetItems)) ?? []
-        self.budgets = !b1.isEmpty ? b1 : b2
+        var mergedBudgets: [KuraBudget] = []
+        var seenBudgetIds = Set<String>()
+        for item in sp + b1 + b2 {
+            if !seenBudgetIds.contains(item.id) {
+                seenBudgetIds.insert(item.id)
+                mergedBudgets.append(item)
+            }
+        }
+        self.budgets = mergedBudgets
         self.bills = (try? c.decode([KuraBill].self, forKey: .bills)) ?? []
         self.shopping = (try? c.decode([KuraShoppingItem].self, forKey: .shopping)) ?? []
         self.purchaseHistory = (try? c.decode([KuraPurchaseHistory].self, forKey: .purchaseHistory)) ?? []
@@ -807,6 +855,7 @@ struct KuraLocalState: Codable {
         try c.encode(txs, forKey: .txs)
         try c.encode(presets, forKey: .presets)
         try c.encode(goals, forKey: .goals)
+        try c.encode(budgets, forKey: .standalonePlans)
         try c.encode(budgets, forKey: .budgets)
         try c.encode(bills, forKey: .bills)
         try c.encode(shopping, forKey: .shopping)

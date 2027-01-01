@@ -363,7 +363,7 @@ struct PlanView: View {
                                                             .padding(.vertical, 1.5)
                                                             .background(store.accentColor.opacity(0.14), in: Capsule())
                                                     }
-                                                    Text((bill.dueText ?? (store.isThai ? "ทุกวันที่ \(bill.dueDay)" : "Day \(bill.dueDay)")) + " · " + store.pocketName(for: bill.pocketId))
+                                                    Text((bill.dueText ?? (store.isThai ? "ทุกวันที่ \(bill.dueDay)" : "Day \(bill.dueDay)")) + " · " + ((bill.pocketId?.isEmpty == false) ? store.pocketName(for: bill.pocketId) : (store.isThai ? "ไม่ตัดบัญชี" : "No pocket")))
                                                         .font(store.appFont(size: 11.5, weight: .regular))
                                                         .foregroundStyle(Color.secondary)
                                                         .lineLimit(1)
@@ -428,6 +428,7 @@ struct PlanView: View {
                                     } label: {
                                         Label(store.isThai ? "ลบบิล" : "Delete", systemImage: "trash")
                                     }
+                                                .tint(.red)
                                 }
                                 .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -436,6 +437,7 @@ struct PlanView: View {
                                     } label: {
                                         Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                     }
+                                                .tint(.red)
                                 }
                 }
             }
@@ -594,6 +596,7 @@ struct PlanView: View {
                         } label: {
                             Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                     .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -602,6 +605,7 @@ struct PlanView: View {
                         } label: {
                             Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
             }
         }
@@ -723,6 +727,7 @@ struct PlanView: View {
                             } label: {
                                 Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                             }
+                                                .tint(.red)
                         }
                         .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -731,6 +736,7 @@ struct PlanView: View {
                             } label: {
                                 Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                             }
+                                                .tint(.red)
                         }
             }
         }
@@ -844,6 +850,7 @@ struct PlanView: View {
                                 } label: {
                                     Label(store.isThai ? "ลบรายการ" : "Delete", systemImage: "trash")
                                 }
+                                                .tint(.red)
                             }
                             .kuraPlainListRow(insets: EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -852,6 +859,7 @@ struct PlanView: View {
                                 } label: {
                                     Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                                 }
+                                                .tint(.red)
                             }
             }
         }
@@ -1309,6 +1317,7 @@ struct DebtQuickActionSheet: View {
                         } label: {
                             Label(store.isThai ? "ลบรายการหนี้นี้" : "Delete This Debt", systemImage: "trash")
                         }
+                                                .tint(.red)
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -1480,7 +1489,6 @@ struct BillEditorSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .kuraKeyboardDoneToolbar(isThai: store.isThai)
             .navigationTitle(editing == nil ? (store.isThai ? "เพิ่มบิลใหม่" : "New Bill") : (store.isThai ? "แก้ไขบิล" : "Edit Bill"))
             .scrollContentBackground(.hidden)

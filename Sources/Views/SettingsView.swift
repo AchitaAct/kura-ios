@@ -893,6 +893,7 @@ struct SettingsView: View {
                             } label: {
                                 Label(store.isThai ? "ลบ" : "Delete", systemImage: "trash")
                             }
+                                                .tint(.red)
                         }
                     }
                 }

@@ -146,14 +146,17 @@ struct StatsView: View {
 
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 18) {
+                        VStack(spacing: 22) {
                             Color.clear.frame(height: 0).id("statsTop")
                             periodBar
                             kpiRow
+                            Divider().opacity(0.35)
                             modeSwitcherCard
                             if !showAllTime {
+                                Divider().opacity(0.35)
                                 topChangedPocketsCard
                             }
+                            Divider().opacity(0.35)
                             sixMonthTrendCard
                         }
                         .padding(.horizontal, 16)
@@ -232,28 +235,29 @@ struct StatsView: View {
     }
 
     private var kpiRow: some View {
-        HStack(spacing: 8) {
-            kpiCard(title: store.isThai ? "รายรับ" : "Income", value: totalIncome, color: .green)
-            kpiCard(title: store.isThai ? "รายจ่าย" : "Expense", value: totalExpense, color: .red)
-            kpiCard(title: store.isThai ? "สุทธิ" : "Net", value: netAmount, color: netAmount >= 0 ? .green : .red)
+        HStack(spacing: 12) {
+            kpiMetric(title: store.isThai ? "รายรับ" : "Income", value: totalIncome, color: Color(hex: "#10B981"))
+            Divider().frame(height: 32).opacity(0.4)
+            kpiMetric(title: store.isThai ? "รายจ่าย" : "Expense", value: totalExpense, color: .red)
+            Divider().frame(height: 32).opacity(0.4)
+            kpiMetric(title: store.isThai ? "สุทธิ" : "Net", value: netAmount, color: netAmount >= 0 ? Color(hex: "#10B981") : .red)
         }
+        .padding(.vertical, 4)
     }
 
-    private func kpiCard(title: String, value: Double, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func kpiMetric(title: String, value: Double, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(store.appFont(size: 11, weight: .semibold))
+                .font(store.appFont(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(KuraDateHelper.formatMoney(value, hideDecimals: store.state.hideDecimals, masked: store.state.privacy))
-                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .font(.system(size: 16, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.68)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .kuraCardGlass(cornerRadius: 18, tint: color.opacity(0.06))
     }
 
     private var modeSwitcherCard: some View {
@@ -321,8 +325,6 @@ struct StatsView: View {
                 }
             }
         }
-        .padding(16)
-        .kuraCardGlass(cornerRadius: 22)
     }
 
     private var topChangedPocketsCard: some View {
@@ -390,8 +392,6 @@ struct StatsView: View {
                 }
             }
         }
-        .padding(16)
-        .kuraCardGlass(cornerRadius: 22)
     }
 
     private var sixMonthTrendCard: some View {
@@ -409,9 +409,7 @@ struct StatsView: View {
                 .cornerRadius(4)
             }
             .chartYAxis(store.state.privacy ? .hidden : .automatic)
-            .frame(height: 180)
+            .frame(height: 190)
         }
-        .padding(16)
-        .kuraCardGlass(cornerRadius: 22)
     }
 }

@@ -69,44 +69,44 @@ struct QuickLogSheet: View {
                     }
                     .pickerStyle(.segmented)
 
-                    // 2. Hero Tactile Amount Card
-                    VStack(spacing: 6) {
+                    // 2. Open-Canvas Apple Cash / Wise Hero Amount
+                    VStack(spacing: 8) {
                         Text(store.isThai ? "จำนวนเงิน" : "Amount")
-                            .font(store.appFont(size: 12, weight: .semibold))
+                            .font(store.appFont(size: 12, weight: .medium))
                             .foregroundStyle(.secondary)
 
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(txType == .income ? "+" : (txType == .expense ? "-" : ""))
-                                .font(store.appFont(size: 28, weight: .bold))
-                                .foregroundStyle(activeTypeColor)
+                            if txType != .transfer {
+                                Text(txType == .income ? "+" : "-")
+                                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                                    .foregroundStyle(activeTypeColor)
+                            }
 
                             TextField("0.00", text: $amountText)
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.center)
-                                .font(store.appFont(size: 38, weight: .bold))
+                                .font(.system(size: 46, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.primary)
+                                .minimumScaleFactor(0.6)
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 16)
+
+                        Capsule()
+                            .fill(activeTypeColor.opacity(0.35))
+                            .frame(width: 96, height: 2.5)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 18)
-                    .padding(.horizontal, 16)
-                    .kuraCardGlass(cornerRadius: 22)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(activeTypeColor.opacity(0.32), lineWidth: 1.2)
-                    )
 
                     // 3. Optional Slip Scanner Banner (New Transaction only)
                     if editing == nil {
                         PhotosPicker(selection: $selectedPhoto, matching: .images, photoLibrary: .shared()) {
                             HStack(spacing: 12) {
-                                Image(systemName: isScanningSlip ? "sparkle.magnifyingglass" : "doc.viewfinder.fill")
-                                    .font(.title3)
+                                Image(systemName: isScanningSlip ? "sparkle.magnifyingglass" : "doc.viewfinder")
+                                    .font(.system(size: 19, weight: .semibold))
                                     .foregroundStyle(store.accentColor)
-                                    .frame(width: 38, height: 38)
-                                    .background(store.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                    .frame(width: 28, height: 28)
 
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(isScanningSlip

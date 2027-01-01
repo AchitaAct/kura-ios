@@ -447,8 +447,8 @@ struct OverviewView: View {
                 .buttonStyle(.plain)
             }
 
-            // Grounded Total Balance directly on Washi / Charcoal canvas (double-tap to hide)
-            VStack(alignment: .leading, spacing: 3) {
+            // Open-Canvas Apple Wallet Editorial Balance Hero (double-tap to hide)
+            VStack(alignment: .leading, spacing: 4) {
                 Text(isCurrentMonth
                      ? (store.isThai ? "ยอดเงินคงเหลือรวม" : "Total Balance")
                      : (store.isThai ? "ยอดคงเหลือสิ้นเดือน" : "End-of-Month Balance"))
@@ -458,10 +458,11 @@ struct OverviewView: View {
                 KuraFlipPrivacyText(
                     text: KuraDateHelper.formatMoney(displayedBalance, hideDecimals: store.state.hideDecimals, masked: false),
                     isHidden: store.state.privacy,
-                    font: store.appFont(size: 38, weight: .bold),
+                    font: store.appFont(size: 42, weight: .bold),
                     color: Color.primary
                 )
             }
+            .padding(.top, 2)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -470,69 +471,67 @@ struct OverviewView: View {
                 }
             }
 
-            // Clean inline Income / Expense strip + Safe-to-Spend trigger
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.down.left")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.green)
-                        .frame(width: 20, height: 20)
-                        .background(Color.green.opacity(0.14), in: Circle())
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.isThai ? "รายรับ" : "Income")
-                            .font(.system(size: 10, weight: .medium))
+            // Open-Canvas Inline Income / Expense Metrics (Hairline Divider, Zero Box Clutter)
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.left")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color(hex: "#10B981"))
+                        Text(store.isThai ? "รายรับเดือนนี้" : "Income")
+                            .font(store.appFont(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
-                        KuraFlipPrivacyText(
-                            text: KuraDateHelper.formatMoney(monthIncome, hideDecimals: store.state.hideDecimals, masked: false),
-                            isHidden: store.state.privacy,
-                            font: store.appFont(size: 13, weight: .bold),
-                            color: Color(hex: "#10B981")
-                        )
                     }
+                    KuraFlipPrivacyText(
+                        text: KuraDateHelper.formatMoney(monthIncome, hideDecimals: store.state.hideDecimals, masked: false),
+                        isHidden: store.state.privacy,
+                        font: store.appFont(size: 16, weight: .bold),
+                        color: Color(hex: "#10B981")
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .kuraCardGlass(cornerRadius: 14)
 
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.red)
-                        .frame(width: 20, height: 20)
-                        .background(Color.red.opacity(0.14), in: Circle())
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.isThai ? "รายจ่าย" : "Expense")
-                            .font(.system(size: 10, weight: .medium))
+                Divider()
+                    .frame(height: 28)
+                    .opacity(0.45)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(Color.red)
+                        Text(store.isThai ? "รายจ่ายเดือนนี้" : "Expense")
+                            .font(store.appFont(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
-                        KuraFlipPrivacyText(
-                            text: KuraDateHelper.formatMoney(monthExpense, hideDecimals: store.state.hideDecimals, masked: false),
-                            isHidden: store.state.privacy,
-                            font: store.appFont(size: 13, weight: .bold),
-                            color: Color.red
-                        )
                     }
+                    KuraFlipPrivacyText(
+                        text: KuraDateHelper.formatMoney(monthExpense, hideDecimals: store.state.hideDecimals, masked: false),
+                        isHidden: store.state.privacy,
+                        font: store.appFont(size: 16, weight: .bold),
+                        color: Color.red
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .kuraCardGlass(cornerRadius: 14)
             }
+            .padding(.top, 2)
 
-            // Tappable Safe-to-Spend Bar
+            Divider()
+                .opacity(0.35)
+
+            // Tappable Safe-to-Spend Row (Open Canvas, Single Interactive Control)
             Button {
                 showSafeToSpendSheet = true
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "gauge.with.dots.needle.67percent")
-                        .font(store.appFont(size: 12, weight: .bold))
+                        .font(store.appFont(size: 13, weight: .semibold))
                         .foregroundStyle(store.accentColor)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(store.isThai ? "ใช้ได้ปลอดภัย" : "Safe-to-Spend")
-                            .font(store.appFont(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(store.appFont(size: 12, weight: .semibold))
+                            .foregroundStyle(.primary)
                         Text(store.safeToSpendModeLabel)
-                            .font(.system(size: 10))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -540,7 +539,7 @@ struct OverviewView: View {
                         KuraFlipPrivacyText(
                             text: KuraDateHelper.formatMoney(store.safeToSpendDisplayAmount, hideDecimals: store.state.hideDecimals, masked: false),
                             isHidden: store.state.privacy,
-                            font: store.appFont(size: 15, weight: .bold),
+                            font: store.appFont(size: 16, weight: .bold),
                             color: Color.primary
                         )
                         Text(store.safeToSpendUnitLabel)
@@ -549,11 +548,10 @@ struct OverviewView: View {
                     }
                     Image(systemName: "slider.horizontal.3")
                         .font(store.appFont(size: 11, weight: .regular))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.tertiary)
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 10)
-                .kuraCardGlass(cornerRadius: 14)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
